@@ -353,6 +353,23 @@ public class MainActivity extends Activity {
             card.addView(subTv);
         }
 
+        // 同步失败时展示具体错误原因，便于排查
+        if (SharedItem.SYNC_FAILED.equals(item.memosStatus)
+                && item.memosMessage != null && !item.memosMessage.isEmpty()) {
+            TextView errTv = new TextView(this);
+            errTv.setText("失败原因：" + item.memosMessage);
+            errTv.setTextSize(11f);
+            errTv.setTextColor(0xFFEF4444);
+            errTv.setMaxLines(3);
+            LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            errLp.topMargin = Math.round(4 * density);
+            errTv.setLayoutParams(errLp);
+            card.addView(errTv);
+        }
+
         if (item.isMedia() && item.filePath != null && new File(item.filePath).exists()) {
             ImageView thumb = new ImageView(this);
             thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);

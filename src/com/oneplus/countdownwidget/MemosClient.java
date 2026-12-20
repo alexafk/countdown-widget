@@ -235,6 +235,7 @@ public final class MemosClient {
             JSONObject body = new JSONObject();
             body.put("content", markdownContent);
             body.put("visibility", config.visibility);
+            boolean hasRefs = false;
             if (resources != null && !resources.isEmpty()) {
                 JSONArray attArr = new JSONArray();
                 JSONArray resArr = new JSONArray();
@@ -252,27 +253,76 @@ public final class MemosClient {
                 }
                 if (attArr.length() > 0) {
                     body.put("attachments", attArr);
+                    hasRefs = true;
                 }
                 if (resArr.length() > 0) {
                     body.put("resources", resArr);
+                    hasRefs = true;
                 }
             }
             HttpResp resp = sendRequest("POST", config.serverUrl + path,
                     config.accessToken, "application/json; charset=UTF-8",
                     body.toString().getBytes(StandardCharsets.UTF_8));
             if (resp.code >= 200 && resp.code < 300) {
-                String memoName = "";
-                try {
-                    JSONObject obj = new JSONObject(resp.body);
-                    memoName = obj.optString("name", obj.optString("id", ""));
-                } catch (Exception ignored) {
-                }
-                return new CreateResult(true, memoName, "已发送到 Memos");
+                return buildSuccessResult(resp.body, "已发送到 Memos");
             }
-            return new CreateResult(false, "", "Memos 返回 HTTP " + resp.code);
+
+            // 容错 1：部分 Memos 26.10+ / v0.25 版本对 attachments/resources 嵌套格式校验严格，
+            // 图片已作为 ![](url) 内联在 Markdown 正文中，去掉关联字段再重试一次
+            if (hasRefs && resp.code == 400) {
+                JSONObject retryBody = new JSONObject();
+                retryBody.put("content", markdownContent);
+                retryBody.put("visibility", config.visibility);
+                HttpResp retryResp = sendRequest("POST", config.serverUrl + path,
+                        config.accessToken, "application/json; charset=UTF-8",
+                        retryBody.toString().getBytes(StandardCharsets.UTF_8));
+                if (retryResp.code >= 200 && retryResp.code < 300) {
+                    return buildSuccessResult(retryResp.body, "已发送到 Memos");
+                }
+                resp = retryResp;
+            }
+
+            // 容错 2：若文章过长导致 HTTP 400 / 413，自动安全截断至 24000 字符后重试
+            if ((resp.code == 400 || resp.code == 413) && markdownContent.length() > 24000) {
+                String truncated = markdownContent.substring(0, 24000)
+                        + "\n\n> （正文过长已自动截断，完整内容请点击顶部原文链接）";
+                JSONObject truncBody = new JSONObject();
+                truncBody.put("content", truncated);
+                truncBody.put("visibility", config.visibility);
+                HttpResp truncResp = sendRequest("POST", config.serverUrl + path,
+                        config.accessToken, "application/json; charset=UTF-8",
+                        truncBody.toString().getBytes(StandardCharsets.UTF_8));
+                if (truncResp.code >= 200 && truncResp.code < 300) {
+                    return buildSuccessResult(truncResp.body, "已发送（正文过长已截断）");
+                }
+                resp = truncResp;
+            }
+
+            return new CreateResult(false, "", formatHttpError(resp.code, resp.body));
         } catch (Exception e) {
             return new CreateResult(false, "", "发送失败: " + e.getMessage());
         }
+    }
+
+    private static CreateResult buildSuccessResult(String respBody, String message) {
+        String memoName = "";
+        try {
+            JSONObject obj = new JSONObject(respBody);
+            memoName = obj.optString("name", obj.optString("id", ""));
+        } catch (Exception ignored) {
+        }
+        return new CreateResult(true, memoName, message);
+    }
+
+    private static String formatHttpError(int code, String respBody) {
+        String detail = "";
+        if (respBody != null) {
+            String trimmed = respBody.replaceAll("\\s+", " ").trim();
+            if (!trimmed.isEmpty()) {
+                detail = trimmed.length() > 140 ? trimmed.substring(0, 140) + "…" : trimmed;
+            }
+        }
+        return detail.isEmpty() ? ("Memos 返回 HTTP " + code) : ("HTTP " + code + ": " + detail);
     }
 
     private static CreateResult createMemoV1(MemosConfig config, String markdownContent,
