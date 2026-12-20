@@ -120,10 +120,8 @@ public final class SharedItemParser {
                 parsed = new ParsedText(effectiveHint, parsed.title, parsed.url, parsed.text);
             }
 
-            // 只要是公众号/视频号链接，或者明确带 [链接]/[公众号] 标签的 http(s) 链接，均保留
-            boolean accept = parsed.isWeChatLink()
-                    || ((explicitLinkTag || TYPE_LINK.equals(effectiveHint)) && !parsed.url.isEmpty());
-            if (accept && !parsed.url.isEmpty()) {
+            // 仅保留公众号与视频号链接（图片/视频/普通外部网页继续过滤）
+            if (parsed.isWeChatLink() && !parsed.url.isEmpty()) {
                 results.add(parsed);
             }
             pendingHintType = "";
