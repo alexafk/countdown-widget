@@ -7,7 +7,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 使用原生 HttpURLConnection 抓取微信公众号 HTML 及下载正文图片（带 Referer 绕过防盗链）。
+ * 使用原生 HttpURLConnection 抓取微信公众号 HTML 及下载正文图片。
+ * 手动跟随跨协议（http -> https）重定向，并携带 Referer 绕过图片防盗链。
  */
 public final class WeChatArticleFetcher {
 
@@ -18,6 +19,7 @@ public final class WeChatArticleFetcher {
 
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int READ_TIMEOUT_MS = 15_000;
+    private static final int MAX_REDIRECTS = 5;
     private static final int MAX_HTML_BYTES = 5 * 1024 * 1024;
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -37,7 +39,8 @@ public final class WeChatArticleFetcher {
     }
 
     public static String fetchHtml(String urlStr) throws Exception {
-        HttpURLConnection conn = openConnection(urlStr, "https://mp.weixin.qq.com/");
+        String normalized = upgradeWeChatHttpToHttps(urlStr);
+        HttpURLConnection conn = openWithRedirects(normalized, "https://mp.weixin.qq.com/");
         try {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
@@ -53,17 +56,18 @@ public final class WeChatArticleFetcher {
     public static ImageData downloadImage(String imageUrl, int index) {
         HttpURLConnection conn = null;
         try {
-            conn = openConnection(imageUrl, "https://mp.weixin.qq.com/");
+            String normalized = upgradeWeChatHttpToHttps(imageUrl);
+            conn = openWithRedirects(normalized, "https://mp.weixin.qq.com/");
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
                 return null;
             }
             String contentType = conn.getContentType();
             String mime = (contentType == null || contentType.isEmpty())
-                    ? guessImageMime(imageUrl)
+                    ? guessImageMime(normalized)
                     : contentType.split(";")[0].trim().toLowerCase();
             if (!mime.startsWith("image/")) {
-                mime = guessImageMime(imageUrl);
+                mime = guessImageMime(normalized);
             }
             byte[] bytes = readAll(conn.getInputStream(), MAX_IMAGE_BYTES);
             if (bytes.length < 256) {
@@ -80,20 +84,56 @@ public final class WeChatArticleFetcher {
         }
     }
 
-    private static HttpURLConnection openConnection(String urlStr, String referer) throws Exception {
-        URL url = new URL(urlStr);
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setInstanceFollowRedirects(true);
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setRequestMethod("GET");
-        conn.setRequestProperty("User-Agent", MOBILE_UA);
-        conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,image/*,*/*;q=0.8");
-        conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-        if (referer != null && !referer.isEmpty()) {
-            conn.setRequestProperty("Referer", referer);
+    private static String upgradeWeChatHttpToHttps(String rawUrl) {
+        if (rawUrl == null) {
+            return "";
         }
-        return conn;
+        String u = rawUrl.trim();
+        if (u.startsWith("http://mp.weixin.qq.com/")
+                || u.startsWith("http://mmbiz.qpic.cn/")
+                || u.startsWith("http://mmbiz.qlogo.cn/")) {
+            return "https://" + u.substring("http://".length());
+        }
+        return u;
+    }
+
+    /**
+     * 手动处理 301/302/303/307/308 重定向，解决 HttpURLConnection 不自动跟随 http->https 跳转的问题。
+     */
+    private static HttpURLConnection openWithRedirects(String startUrl, String referer) throws Exception {
+        String current = startUrl;
+        for (int i = 0; i <= MAX_REDIRECTS; i++) {
+            URL url = new URL(current);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("User-Agent", MOBILE_UA);
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,image/*,*/*;q=0.8");
+            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+            if (referer != null && !referer.isEmpty()) {
+                conn.setRequestProperty("Referer", referer);
+            }
+
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307
+                    || code == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null || location.trim().isEmpty()) {
+                    throw new Exception("重定向缺少 Location (HTTP " + code + ")");
+                }
+                URL nextUrl = new URL(url, location.trim());
+                current = nextUrl.toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new Exception("重定向次数过多");
     }
 
     private static byte[] readAll(InputStream in, int maxBytes) throws Exception {
