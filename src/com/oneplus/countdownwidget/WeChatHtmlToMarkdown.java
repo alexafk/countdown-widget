@@ -1,5 +1,6 @@
 package com.oneplus.countdownwidget;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -635,5 +636,103 @@ public final class WeChatHtmlToMarkdown {
         }
         hex.appendTail(sb2);
         return sb2.toString();
+    }
+
+    /**
+     * 按 UTF-8 字节上限将长 Markdown 安全切分为多段（优先段落边界，其次行边界，最后字符边界），
+     * 最多返回 10 段，用于兼容 Memos 默认 8KB 单条长度配额。
+     */
+    public static List<String> splitMarkdownByUtf8Bytes(String markdown, int maxBytes) {
+        List<String> rawParts = new ArrayList<>();
+        if (markdown == null || markdown.isEmpty()) {
+            return rawParts;
+        }
+        int safeLimit = Math.max(512, maxBytes - 80); // 预留尾部序号标注字节
+        if (markdown.getBytes(StandardCharsets.UTF_8).length <= maxBytes) {
+            rawParts.add(markdown);
+            return rawParts;
+        }
+
+        String[] paragraphs = markdown.split("\n\n");
+        StringBuilder current = new StringBuilder();
+        for (String para : paragraphs) {
+            String candidate = current.length() == 0 ? para : (current + "\n\n" + para);
+            if (candidate.getBytes(StandardCharsets.UTF_8).length <= safeLimit) {
+                current.setLength(0);
+                current.append(candidate);
+                continue;
+            }
+            if (current.length() > 0) {
+                rawParts.add(current.toString().trim());
+                current.setLength(0);
+            }
+            if (para.getBytes(StandardCharsets.UTF_8).length <= safeLimit) {
+                current.append(para);
+            } else {
+                // 单段超限：按单行切分
+                String[] lines = para.split("\n");
+                for (String line : lines) {
+                    String lineCand = current.length() == 0 ? line : (current + "\n" + line);
+                    if (lineCand.getBytes(StandardCharsets.UTF_8).length <= safeLimit) {
+                        current.setLength(0);
+                        current.append(lineCand);
+                    } else {
+                        if (current.length() > 0) {
+                            rawParts.add(current.toString().trim());
+                            current.setLength(0);
+                        }
+                        if (line.getBytes(StandardCharsets.UTF_8).length <= safeLimit) {
+                            current.append(line);
+                        } else {
+                            // 单行仍超限：按 UTF-8 字符安全累加切分
+                            StringBuilder charBuf = new StringBuilder();
+                            int bytesAcc = 0;
+                            for (int i = 0; i < line.length(); i++) {
+                                char c = line.charAt(i);
+                                int charBytes = String.valueOf(c).getBytes(StandardCharsets.UTF_8).length;
+                                if (bytesAcc + charBytes > safeLimit && charBuf.length() > 0) {
+                                    rawParts.add(charBuf.toString().trim());
+                                    charBuf.setLength(0);
+                                    bytesAcc = 0;
+                                }
+                                charBuf.append(c);
+                                bytesAcc += charBytes;
+                            }
+                            if (charBuf.length() > 0) {
+                                current.append(charBuf);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (current.length() > 0) {
+            rawParts.add(current.toString().trim());
+        }
+
+        // 上限 10 段，多余部分合并截断到第 10 段或直接限制 10 段
+        if (rawParts.size() > 10) {
+            rawParts = new ArrayList<>(rawParts.subList(0, 10));
+        }
+        if (rawParts.size() <= 1) {
+            return rawParts;
+        }
+
+        List<String> labeled = new ArrayList<>(rawParts.size());
+        int total = rawParts.size();
+        for (int i = 0; i < total; i++) {
+            String part = rawParts.get(i);
+            String marker = (i == 0)
+                    ? ("\n\n> （第 1/" + total + " 段）")
+                    : ("（续 " + (i + 1) + "/" + total + "）\n\n");
+            String finalPart = (i == 0) ? (part + marker) : (marker + part);
+            // 兜底确保加上序号后仍不超 maxBytes
+            while (finalPart.getBytes(StandardCharsets.UTF_8).length > maxBytes && part.length() > 10) {
+                part = part.substring(0, part.length() - 20);
+                finalPart = (i == 0) ? (part + marker) : (marker + part);
+            }
+            labeled.add(finalPart);
+        }
+        return labeled;
     }
 }

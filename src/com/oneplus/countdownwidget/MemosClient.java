@@ -320,19 +320,56 @@ public final class MemosClient {
                 resp = retryResp;
             }
 
-            // 容错 2：若文章过长导致 HTTP 400 / 413，自动安全截断至 24000 字符后重试
-            if ((resp.code == 400 || resp.code == 413) && markdownContent.length() > 24000) {
-                String truncated = markdownContent.substring(0, 24000)
-                        + "\n\n> （正文过长已自动截断，完整内容请点击顶部原文链接）";
-                JSONObject truncBody = new JSONObject();
-                truncBody.put("content", truncated);
-                truncBody.put("visibility", config.visibility);
-                HttpResp truncResp = sendPostWith429Retry(config.serverUrl + path, config.accessToken,
-                        "application/json; charset=UTF-8", truncBody.toString().getBytes(StandardCharsets.UTF_8));
-                if (truncResp.code >= 200 && truncResp.code < 300) {
-                    return buildSuccessResult(truncResp.body, "已发送（正文过长已截断）");
+            // 容错 2：若遇到 Memos 26.10+ 默认 8KB 单条长度配额 (HTTP 429 QUOTA_EXCEEDED) 或 HTTP 400/413，
+            // 自动按段落切分为 ≤ 7000 UTF-8 字节的多条连续 Memo 发送（一字不丢）
+            int utf8Bytes = markdownContent.getBytes(StandardCharsets.UTF_8).length;
+            boolean isQuotaOversize = (resp.code == 429 && isQuotaExceededBody(resp.body) && utf8Bytes > 7200)
+                    || ((resp.code == 400 || resp.code == 413) && utf8Bytes > 7200);
+            if (isQuotaOversize) {
+                List<String> chunks = WeChatHtmlToMarkdown.splitMarkdownByUtf8Bytes(markdownContent, 7000);
+                if (chunks.size() > 1) {
+                    String firstMemoName = "";
+                    int sentCount = 0;
+                    for (int i = 0; i < chunks.size(); i++) {
+                        if (i > 0) {
+                            sleepQuietly(300L);
+                        }
+                        JSONObject chunkBody = new JSONObject();
+                        chunkBody.put("content", chunks.get(i));
+                        chunkBody.put("visibility", config.visibility);
+                        if (i == 0 && hasRefs && body.has("attachments")) {
+                            chunkBody.put("attachments", body.getJSONArray("attachments"));
+                        }
+                        if (i == 0 && hasRefs && body.has("resources")) {
+                            chunkBody.put("resources", body.getJSONArray("resources"));
+                        }
+                        HttpResp chunkResp = sendPostWith429Retry(config.serverUrl + path, config.accessToken,
+                                "application/json; charset=UTF-8",
+                                chunkBody.toString().getBytes(StandardCharsets.UTF_8));
+                        if (i == 0 && hasRefs && chunkResp.code == 400) {
+                            JSONObject plainChunk = new JSONObject();
+                            plainChunk.put("content", chunks.get(i));
+                            plainChunk.put("visibility", config.visibility);
+                            chunkResp = sendPostWith429Retry(config.serverUrl + path, config.accessToken,
+                                    "application/json; charset=UTF-8",
+                                    plainChunk.toString().getBytes(StandardCharsets.UTF_8));
+                        }
+                        if (chunkResp.code >= 200 && chunkResp.code < 300) {
+                            sentCount++;
+                            if (firstMemoName.isEmpty()) {
+                                firstMemoName = buildSuccessResult(chunkResp.body, "").memoName;
+                            }
+                        } else {
+                            resp = chunkResp;
+                            break;
+                        }
+                    }
+                    if (sentCount > 0) {
+                        return new CreateResult(true, firstMemoName,
+                                "已分 " + sentCount + "/" + chunks.size()
+                                        + " 段发送到 Memos（可在 Memos 后台 Usage limits 调大单条上限）");
+                    }
                 }
-                resp = truncResp;
             }
 
             return new CreateResult(false, "", formatHttpError(resp.code, resp.body));
@@ -374,6 +411,10 @@ public final class MemosClient {
         long[] backoffsMs = new long[] { 2000L, 5000L, 10000L };
         HttpResp resp = sendRequest("POST", urlStr, token, contentType, payload);
         for (int attempt = 0; attempt < backoffsMs.length && resp.code == 429; attempt++) {
+            // Memos 单条长度配额超限 (QUOTA_EXCEEDED) 且请求体 > 7200 字节时无需空等重试，立即交由上层分片
+            if (payload != null && payload.length > 7200 && isQuotaExceededBody(resp.body)) {
+                break;
+            }
             long waitMs = resp.retryAfterSeconds > 0
                     ? resp.retryAfterSeconds * 1000L
                     : backoffsMs[attempt];
@@ -381,6 +422,14 @@ public final class MemosClient {
             resp = sendRequest("POST", urlStr, token, contentType, payload);
         }
         return resp;
+    }
+
+    private static boolean isQuotaExceededBody(String body) {
+        if (body == null) {
+            return false;
+        }
+        String lower = body.toLowerCase();
+        return lower.contains("quota_exceeded") || lower.contains("quota exceeded");
     }
 
     private static CreateResult buildSuccessResult(String respBody, String message) {
@@ -398,11 +447,13 @@ public final class MemosClient {
         if (respBody != null) {
             String trimmed = respBody.replaceAll("\\s+", " ").trim();
             if (!trimmed.isEmpty()) {
-                detail = trimmed.length() > 140 ? trimmed.substring(0, 140) + "…" : trimmed;
+                detail = trimmed.length() > 220 ? trimmed.substring(0, 220) + "…" : trimmed;
             }
         }
         if (code == 429) {
-            String prefix = "HTTP 429 (触发 Memos 配额/限流，可在设置中关闭图片转存或稍后重试)";
+            String prefix = isQuotaExceededBody(respBody)
+                    ? "HTTP 429 (触发 Memos 单条长度配额，请在 Memos 后台 Settings -> Usage limits 调大上限)"
+                    : "HTTP 429 (触发 Memos 速率限流，请稍后重试)";
             return detail.isEmpty() ? prefix : (prefix + ": " + detail);
         }
         return detail.isEmpty() ? ("Memos 返回 HTTP " + code) : ("HTTP " + code + ": " + detail);

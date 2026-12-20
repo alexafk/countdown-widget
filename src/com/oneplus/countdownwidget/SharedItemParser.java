@@ -106,7 +106,7 @@ public final class SharedItemParser {
             // 本行包含 URL：若本行无自带标题，则尝试使用上一行暂存的标题与标签
             String effectiveSubject = "";
             String effectiveHint = hintType;
-            String withoutUrl = line.replace(urlInLine, "").replaceAll("\\s+", " ")
+            String withoutUrl = URL_PATTERN.matcher(line).replaceAll("").replaceAll("\\s+", " ")
                     .replaceAll("^[\\-—:|]+|[\\-—:|]+$", "").trim();
             if (withoutUrl.isEmpty() && !pendingTitle.isEmpty()) {
                 effectiveSubject = pendingTitle;
@@ -245,7 +245,7 @@ public final class SharedItemParser {
             return truncate(subject, 100);
         }
         if (!rawText.isEmpty()) {
-            String withoutUrl = url.isEmpty() ? rawText : rawText.replace(url, "").trim();
+            String withoutUrl = url.isEmpty() ? rawText : URL_PATTERN.matcher(rawText).replaceAll("").trim();
             // 清理多余空白和分隔符
             withoutUrl = withoutUrl.replaceAll("\\s+", " ").replaceAll("^[\\-—:|]+|[\\-—:|]+$", "").trim();
             if (!withoutUrl.isEmpty()) {

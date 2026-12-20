@@ -261,6 +261,27 @@ public class CountdownFormatterTest {
                 SharedItemParser.extractFirstUrl("视频 http://weixin.qq.com/sph/ABC"),
                 "normalize sph http to https");
 
+        // 标题残留 http:// URL 清理测试
+        SharedItemParser.ParsedText cleanTitle = SharedItemParser.parseText(
+                "", "5443元:史上最强\"马尔代夫\"穷游攻略 http://mp.weixin.qq.com/s?__biz=abc&mid=1");
+        assertEq("5443元:史上最强\"马尔代夫\"穷游攻略", cleanTitle.title, "title should strip raw http url");
+        assertEq("https://mp.weixin.qq.com/s?__biz=abc&mid=1", cleanTitle.url, "url should be https");
+        assertTrue(!cleanTitle.title.contains("http"), "title must not contain http");
+
+        // 长 Markdown 按 UTF-8 7000 字节分片测试（兼容 Memos 8KB 限制）
+        StringBuilder longMd = new StringBuilder("# 长游记标题\n\n");
+        for (int i = 1; i <= 90; i++) {
+            longMd.append("第").append(i).append("段：马尔代夫攻略非常详细，包含机票、酒店、浮潜、防晒与餐饮推荐内容。\n\n");
+        }
+        java.util.List<String> chunks = WeChatHtmlToMarkdown.splitMarkdownByUtf8Bytes(longMd.toString(), 7000);
+        assertTrue(chunks.size() > 1, "long markdown should split into multiple chunks");
+        for (int i = 0; i < chunks.size(); i++) {
+            int len = chunks.get(i).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            assertTrue(len <= 7000, "chunk " + i + " utf8 bytes <= 7000");
+        }
+        assertTrue(chunks.get(0).contains("第1段："), "first chunk keeps start");
+        assertTrue(chunks.get(chunks.size() - 1).contains("第90段："), "last chunk keeps end");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 
