@@ -1,0 +1,302 @@
+package com.oneplus.countdownwidget;
+
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 自建 Memos API 客户端（零第三方依赖，自动兼容 v0.22+ 新 API 与 v0.21 旧 API）。
+ */
+public final class MemosClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 10_000;
+    private static final int READ_TIMEOUT_MS = 20_000;
+
+    public static final class ResourceRef {
+        public final String name;     // v0.22+ e.g. "resources/xxx"
+        public final String markdownUrl; // 写入 Markdown 的图片 URL
+        public final long id;         // v0.21 resourceId
+
+        public ResourceRef(String name, String markdownUrl, long id) {
+            this.name = name;
+            this.markdownUrl = markdownUrl;
+            this.id = id;
+        }
+    }
+
+    public static final class CreateResult {
+        public final boolean success;
+        public final String memoName;
+        public final String message;
+
+        public CreateResult(boolean success, String memoName, String message) {
+            this.success = success;
+            this.memoName = memoName;
+            this.message = message;
+        }
+    }
+
+    private MemosClient() {
+    }
+
+    /**
+     * 测试自建 Memos 服务器连通性与 Token 有效性。
+     */
+    public static String testConnection(MemosConfig config) throws Exception {
+        if (!config.isConfigured()) {
+            throw new Exception("请先填写服务器地址和 Access Token");
+        }
+        // 尝试 v0.22+ 的 /api/v1/auth/status 或 /api/v1/user/me
+        String[] endpoints = MemosConfig.API_V1.equals(config.apiMode)
+                ? new String[] { "/api/v1/user/me", "/api/v1/status" }
+                : new String[] { "/api/v1/auth/status", "/api/v1/user/me", "/api/v1/status" };
+
+        Exception lastErr = null;
+        for (String ep : endpoints) {
+            try {
+                HttpResp resp = sendRequest("GET", config.serverUrl + ep, config.accessToken, null, null);
+                if (resp.code >= 200 && resp.code < 300) {
+                    String apiHint = ep.contains("auth/status") ? "v0.22+ 接口正常" : "接口连接正常";
+                    return apiHint + " (HTTP " + resp.code + ")";
+                }
+                if (resp.code == 401 || resp.code == 403) {
+                    throw new Exception("Token 无效或无权限 (HTTP " + resp.code + ")");
+                }
+                lastErr = new Exception(ep + " 返回 HTTP " + resp.code);
+            } catch (Exception e) {
+                lastErr = e;
+            }
+        }
+        throw lastErr != null ? lastErr : new Exception("无法连接 Memos 服务器");
+    }
+
+    /**
+     * 上传图片资源到 Memos 服务器（避免公众号 mmbiz.qpic.cn 防盗链裂图）。
+     */
+    public static ResourceRef uploadResource(MemosConfig config, byte[] data,
+                                             String filename, String mimeType) {
+        if (MemosConfig.API_V1.equals(config.apiMode)) {
+            return uploadResourceV1(config, data, filename, mimeType);
+        }
+        ResourceRef ref = uploadResourceV2(config, data, filename, mimeType);
+        if (ref != null) {
+            return ref;
+        }
+        if (MemosConfig.API_AUTO.equals(config.apiMode)) {
+            return uploadResourceV1(config, data, filename, mimeType);
+        }
+        return null;
+    }
+
+    private static ResourceRef uploadResourceV2(MemosConfig config, byte[] data,
+                                                String filename, String mimeType) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("filename", filename);
+            body.put("type", mimeType);
+            body.put("content", Base64.encodeToString(data, Base64.NO_WRAP));
+            HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/resources",
+                    config.accessToken, "application/json; charset=UTF-8",
+                    body.toString().getBytes(StandardCharsets.UTF_8));
+            if (resp.code < 200 || resp.code >= 300) {
+                return null;
+            }
+            JSONObject json = new JSONObject(resp.body);
+            String name = json.optString("name", "");
+            String respFilename = json.optString("filename", filename);
+            String url = !name.isEmpty()
+                    ? config.serverUrl + "/file/" + name + "/" + respFilename
+                    : "";
+            return new ResourceRef(name, url, 0L);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ResourceRef uploadResourceV1(MemosConfig config, byte[] data,
+                                                String filename, String mimeType) {
+        String boundary = "----BCountdown" + UUID.randomUUID().toString().replace("-", "");
+        try {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            DataOutputStream dos = new DataOutputStream(bos);
+            dos.writeBytes("--" + boundary + "\r\n");
+            dos.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n");
+            dos.writeBytes("Content-Type: " + mimeType + "\r\n\r\n");
+            dos.write(data);
+            dos.writeBytes("\r\n--" + boundary + "--\r\n");
+            dos.flush();
+
+            HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/resource/blob",
+                    config.accessToken, "multipart/form-data; boundary=" + boundary, bos.toByteArray());
+            if (resp.code < 200 || resp.code >= 300) {
+                return null;
+            }
+            JSONObject json = new JSONObject(resp.body);
+            long id = json.optLong("id", 0L);
+            String name = json.optString("name", "");
+            String url = id > 0 ? config.serverUrl + "/o/r/" + id : "";
+            return new ResourceRef(name, url, id);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 在自建 Memos 中创建一条 Markdown 笔记。
+     */
+    public static CreateResult createMemo(MemosConfig config, String markdownContent,
+                                          List<ResourceRef> resources) {
+        if (!config.isConfigured()) {
+            return new CreateResult(false, "", "请先在 Memos 设置中填写服务器地址和 Token");
+        }
+        if (MemosConfig.API_V1.equals(config.apiMode)) {
+            return createMemoV1(config, markdownContent, resources);
+        }
+        CreateResult v2 = createMemoV2(config, markdownContent, resources);
+        if (v2.success || MemosConfig.API_V2.equals(config.apiMode)) {
+            return v2;
+        }
+        // AUTO 模式下若新接口 404/405，自动尝试旧版 v0.21 接口
+        if (v2.message.contains("404") || v2.message.contains("405")) {
+            return createMemoV1(config, markdownContent, resources);
+        }
+        return v2;
+    }
+
+    private static CreateResult createMemoV2(MemosConfig config, String markdownContent,
+                                             List<ResourceRef> resources) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("content", markdownContent);
+            body.put("visibility", config.visibility);
+            if (resources != null && !resources.isEmpty()) {
+                JSONArray resArr = new JSONArray();
+                for (ResourceRef r : resources) {
+                    if (r.name != null && !r.name.isEmpty()) {
+                        JSONObject ro = new JSONObject();
+                        ro.put("name", r.name);
+                        resArr.put(ro);
+                    }
+                }
+                if (resArr.length() > 0) {
+                    body.put("resources", resArr);
+                }
+            }
+            HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/memos",
+                    config.accessToken, "application/json; charset=UTF-8",
+                    body.toString().getBytes(StandardCharsets.UTF_8));
+            if (resp.code >= 200 && resp.code < 300) {
+                String memoName = "";
+                try {
+                    JSONObject obj = new JSONObject(resp.body);
+                    memoName = obj.optString("name", obj.optString("id", ""));
+                } catch (Exception ignored) {
+                }
+                return new CreateResult(true, memoName, "已发送到 Memos");
+            }
+            return new CreateResult(false, "", "Memos 返回 HTTP " + resp.code);
+        } catch (Exception e) {
+            return new CreateResult(false, "", "发送失败: " + e.getMessage());
+        }
+    }
+
+    private static CreateResult createMemoV1(MemosConfig config, String markdownContent,
+                                             List<ResourceRef> resources) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("content", markdownContent);
+            body.put("visibility", config.visibility);
+            if (resources != null && !resources.isEmpty()) {
+                JSONArray ids = new JSONArray();
+                for (ResourceRef r : resources) {
+                    if (r.id > 0) {
+                        ids.put(r.id);
+                    }
+                }
+                if (ids.length() > 0) {
+                    body.put("resourceIdList", ids);
+                }
+            }
+            HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/memo",
+                    config.accessToken, "application/json; charset=UTF-8",
+                    body.toString().getBytes(StandardCharsets.UTF_8));
+            if (resp.code >= 200 && resp.code < 300) {
+                String memoId = "";
+                try {
+                    JSONObject obj = new JSONObject(resp.body);
+                    memoId = String.valueOf(obj.opt("id"));
+                } catch (Exception ignored) {
+                }
+                return new CreateResult(true, memoId, "已发送到 Memos (v0.21)");
+            }
+            return new CreateResult(false, "", "Memos 返回 HTTP " + resp.code);
+        } catch (Exception e) {
+            return new CreateResult(false, "", "发送失败: " + e.getMessage());
+        }
+    }
+
+    private static final class HttpResp {
+        final int code;
+        final String body;
+
+        HttpResp(int code, String body) {
+            this.code = code;
+            this.body = body;
+        }
+    }
+
+    private static HttpURLConnection open(String urlStr, String method, String token, String contentType)
+            throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        conn.setReadTimeout(READ_TIMEOUT_MS);
+        conn.setRequestMethod(method);
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        conn.setRequestProperty("Accept", "application/json");
+        if (contentType != null) {
+            conn.setRequestProperty("Content-Type", contentType);
+        }
+        return conn;
+    }
+
+    private static HttpResp sendRequest(String method, String urlStr, String token,
+                                        String contentType, byte[] payload) throws Exception {
+        HttpURLConnection conn = open(urlStr, method, token, contentType);
+        try {
+            if (payload != null) {
+                conn.setDoOutput(true);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(payload);
+                    os.flush();
+                }
+            }
+            int code = conn.getResponseCode();
+            InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            String body = "";
+            if (is != null) {
+                try (InputStream in = is; ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                    }
+                    body = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                }
+            }
+            return new HttpResp(code, body);
+        } finally {
+            conn.disconnect();
+        }
+    }
+}

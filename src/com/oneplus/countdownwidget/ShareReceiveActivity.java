@@ -151,6 +151,22 @@ public class ShareReceiveActivity extends Activity {
         }
 
         int added = SharedItemStore.prependUniqueByUrl(this, items);
+        if (added > 0) {
+            MemosConfig memosCfg = MemosPreferences.load(this);
+            if (memosCfg.isConfigured() && memosCfg.autoSync) {
+                List<SharedItem> latest = SharedItemStore.loadAll(this);
+                int triggered = 0;
+                for (SharedItem item : latest) {
+                    if (triggered >= added) {
+                        break;
+                    }
+                    if (item.hasUrl()) {
+                        MemosSyncManager.syncItemAsync(this, item, null);
+                        triggered++;
+                    }
+                }
+            }
+        }
         return new HandleResult(added, items.size(), fromZip);
     }
 

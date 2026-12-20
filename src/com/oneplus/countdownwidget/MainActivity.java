@@ -97,6 +97,12 @@ public class MainActivity extends Activity {
                 importFromClipboard();
             }
         });
+        findViewById(R.id.btn_memos_settings).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, MemosSettingsActivity.class));
+            }
+        });
 
         applyTabFromIntent(getIntent());
     }
@@ -299,6 +305,24 @@ public class MainActivity extends Activity {
         timeLp.leftMargin = Math.round(8 * density);
         timeTv.setLayoutParams(timeLp);
         header.addView(timeTv);
+
+        // Memos 同步状态小徽章
+        if (!SharedItem.SYNC_NONE.equals(item.memosStatus)) {
+            TextView syncBadge = new TextView(this);
+            int badgeColor = 0xFF64748B;
+            String syncLabel = "同步中";
+            if (SharedItem.SYNC_SYNCED.equals(item.memosStatus)) {
+                badgeColor = 0xFF10B981;
+                syncLabel = "已发 Memos";
+            } else if (SharedItem.SYNC_FAILED.equals(item.memosStatus)) {
+                badgeColor = 0xFFEF4444;
+                syncLabel = "发送失败";
+            }
+            syncBadge.setText(syncLabel);
+            syncBadge.setTextSize(10f);
+            syncBadge.setTextColor(badgeColor);
+            header.addView(syncBadge);
+        }
         card.addView(header);
 
         TextView titleTv = new TextView(this);
@@ -367,6 +391,15 @@ public class MainActivity extends Activity {
                         }
                     }));
         } else if (item.hasUrl()) {
+            String syncText = SharedItem.SYNC_SYNCED.equals(item.memosStatus) ? "重发 Memos"
+                    : (SharedItem.SYNC_FAILED.equals(item.memosStatus) ? "重试 Memos" : "发到 Memos");
+            actions.addView(makeActionChip(syncText, 0xFF10B981, density,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            triggerMemosSync(item);
+                        }
+                    }));
             actions.addView(makeActionChip("打开链接", getColor(R.color.accent_blue), density,
                     new View.OnClickListener() {
                         @Override
@@ -518,8 +551,36 @@ public class MainActivity extends Activity {
         refreshSharedList();
         if (added > 0) {
             Toast.makeText(this, "已导入：" + SharedItemParser.getTypeLabel(parsed.type), Toast.LENGTH_SHORT).show();
+            MemosConfig memosCfg = MemosPreferences.load(this);
+            if (memosCfg.isConfigured() && memosCfg.autoSync && item.hasUrl()) {
+                triggerMemosSync(item);
+            }
         } else {
             Toast.makeText(this, "该链接已存在，未重复添加", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void triggerMemosSync(final SharedItem item) {
+        MemosConfig cfg = MemosPreferences.load(this);
+        if (!cfg.isConfigured()) {
+            Toast.makeText(this, "请先在“自建 Memos 同步设置”中填写地址与 Token", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(this, MemosSettingsActivity.class));
+            return;
+        }
+        Toast.makeText(this, "正在抓取排版并发送到 Memos…", Toast.LENGTH_SHORT).show();
+        MemosSyncManager.syncItemAsync(this, item, new MemosSyncManager.Callback() {
+            @Override
+            public void onComplete(final boolean success, final String message) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshSharedList();
+                        Toast.makeText(MainActivity.this,
+                                (success ? "✓ " : "✗ ") + message, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+        refreshSharedList();
     }
 }

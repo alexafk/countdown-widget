@@ -59,7 +59,10 @@ public final class SharedItemStore {
                         o.optString("text", ""),
                         o.optString("url", ""),
                         o.optString("filePath", ""),
-                        o.optLong("createdAt", 0L)
+                        o.optLong("createdAt", 0L),
+                        o.optString("memosStatus", SharedItem.SYNC_NONE),
+                        o.optString("memosMessage", ""),
+                        o.optString("memosName", "")
                 ));
             }
         } catch (Exception ignored) {
@@ -121,6 +124,23 @@ public final class SharedItemStore {
         saveAll(context, all);
     }
 
+    public static synchronized void updateSyncStatus(Context context, String id,
+                                                     String status, String message, String memosName) {
+        List<SharedItem> all = loadAll(context);
+        boolean changed = false;
+        for (int i = 0; i < all.size(); i++) {
+            SharedItem item = all.get(i);
+            if (item.id.equals(id)) {
+                all.set(i, item.withSyncStatus(status, message, memosName));
+                changed = true;
+                break;
+            }
+        }
+        if (changed) {
+            saveAll(context, all);
+        }
+    }
+
     public static synchronized void deleteById(Context context, String id) {
         List<SharedItem> all = loadAll(context);
         List<SharedItem> kept = new ArrayList<>();
@@ -163,6 +183,9 @@ public final class SharedItemStore {
                 o.put("url", item.url);
                 o.put("filePath", item.filePath);
                 o.put("createdAt", item.createdAt);
+                o.put("memosStatus", item.memosStatus);
+                o.put("memosMessage", item.memosMessage);
+                o.put("memosName", item.memosName);
                 arr.put(o);
             }
             File file = new File(context.getFilesDir(), INDEX_FILE);

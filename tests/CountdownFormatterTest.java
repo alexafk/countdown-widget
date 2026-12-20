@@ -1,6 +1,7 @@
 import com.oneplus.countdownwidget.AlarmFormatter;
 import com.oneplus.countdownwidget.CountdownFormatter;
 import com.oneplus.countdownwidget.SharedItemParser;
+import com.oneplus.countdownwidget.WeChatHtmlToMarkdown;
 import com.oneplus.countdownwidget.WidgetSizeCalculator;
 
 import java.time.LocalDate;
@@ -166,6 +167,50 @@ public class CountdownFormatterTest {
         // 只有图片的 zip 应返回空列表
         String imageOnlyLog = "·[图片] 微信图片_202612201118_1.jpg\n";
         assertEq(0, SharedItemParser.parseWeChatChatLog(imageOnlyLog).size(), "image only zip should skip");
+
+        // 公众号 HTML -> 高保真 Markdown 排版转换测试
+        String mockWeChatHtml =
+                "<html><head><meta property='og:title' content='Fallback Title'/></head><body>"
+                + "<h1 id='activity-name'>AI 动画实战指南 &amp; 复盘</h1>"
+                + "<a id='js_name'>极客周刊</a>"
+                + "<script>var publish_time = '2026-12-20';</script>"
+                + "<div class='rich_media_content' id='js_content'>"
+                + "<h2>核心思路</h2>"
+                + "<p>这是<strong>加粗</strong>与<em>斜体</em>，还有<a href='https://example.com'>参考链接</a>。</p>"
+                + "<blockquote>重点摘要&nbsp;引用内容</blockquote>"
+                + "<ul><li>第一点</li><li>第二点</li></ul>"
+                + "<img data-src='https://mmbiz.qpic.cn/demo/1?wx_fmt=png' alt='示例图'/>"
+                + "<pre><code>System.out.println(\"hi\");</code></pre>"
+                + "<script>evil();</script>"
+                + "</div></body></html>";
+
+        WeChatHtmlToMarkdown.Article art = WeChatHtmlToMarkdown.extractArticle(
+                mockWeChatHtml, "https://mp.weixin.qq.com/s/test123");
+        assertEq("AI 动画实战指南 & 复盘", art.title, "extract article title");
+        assertEq("极客周刊", art.author, "extract article author");
+        assertEq("2026-12-20", art.publishTime, "extract publish time");
+        assertEq(false, art.blockedByCaptcha, "not blocked");
+
+        String md = WeChatHtmlToMarkdown.htmlToMarkdown(art.bodyHtml, new WeChatHtmlToMarkdown.ImageResolver() {
+            @Override
+            public String resolve(String originalUrl) {
+                return "https://memos.local/file/resources/r1/wx_img_1.png";
+            }
+        });
+        assertTrue(md.contains("## 核心思路"), "md should contain h2 heading");
+        assertTrue(md.contains("**加粗**"), "md should contain bold");
+        assertTrue(md.contains("*斜体*"), "md should contain italic");
+        assertTrue(md.contains("[参考链接](https://example.com)"), "md should contain link");
+        assertTrue(md.contains("> 重点摘要 引用内容"), "md should contain blockquote");
+        assertTrue(md.contains("- 第一点"), "md should contain ul li");
+        assertTrue(md.contains("![示例图](https://memos.local/file/resources/r1/wx_img_1.png)"), "md should replace img");
+        assertTrue(md.contains("```"), "md should contain code block");
+        assertTrue(!md.contains("evil()"), "md should strip script");
+
+        String composed = WeChatHtmlToMarkdown.composeMemoMarkdown(
+                art.title, art.author, art.publishTime, art.sourceUrl, md, "#微信收藏 #公众号");
+        assertTrue(composed.startsWith("# AI 动画实战指南 & 复盘"), "composed starts with title");
+        assertTrue(composed.contains("#公众号"), "composed contains tag");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }

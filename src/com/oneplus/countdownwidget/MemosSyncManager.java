@@ -1,0 +1,146 @@
+package com.oneplus.countdownwidget;
+
+import android.content.Context;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 统一编排：抓取公众号 HTML -> 转换为高保真 Markdown -> 转存图片到 Memos -> 创建 Memo -> 回写状态。
+ */
+public final class MemosSyncManager {
+
+    private static final int MAX_IMAGES_PER_ARTICLE = 30;
+
+    public interface Callback {
+        void onComplete(boolean success, String message);
+    }
+
+    private MemosSyncManager() {
+    }
+
+    public static void syncItemAsync(final Context context, final SharedItem item, final Callback callback) {
+        final Context appContext = context.getApplicationContext();
+        SharedItemStore.updateSyncStatus(appContext, item.id, SharedItem.SYNC_SYNCING, "同步中…", "");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                MemosClient.CreateResult result = syncItemBlocking(appContext, item);
+                SharedItemStore.updateSyncStatus(
+                        appContext,
+                        item.id,
+                        result.success ? SharedItem.SYNC_SYNCED : SharedItem.SYNC_FAILED,
+                        result.message,
+                        result.memoName
+                );
+                if (callback != null) {
+                    callback.onComplete(result.success, result.message);
+                }
+            }
+        }).start();
+    }
+
+    public static MemosClient.CreateResult syncItemBlocking(Context context, SharedItem item) {
+        final MemosConfig config = MemosPreferences.load(context);
+        if (!config.isConfigured()) {
+            return new MemosClient.CreateResult(false, "", "未配置 Memos 服务器地址或 Token");
+        }
+        if (!item.hasUrl()) {
+            return new MemosClient.CreateResult(false, "", "该条目不包含链接");
+        }
+
+        String tagLine = buildTagLine(config.tags, item.type);
+        final List<MemosClient.ResourceRef> uploadedResources = new ArrayList<>();
+
+        String title = item.title;
+        String author = SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type) ? "微信视频号" : "微信公众号";
+        String publishTime = "";
+        String bodyMarkdown = "";
+        String extraNote = "";
+
+        if (SharedItemParser.TYPE_WECHAT_ARTICLE.equals(item.type)) {
+            try {
+                String html = WeChatArticleFetcher.fetchHtml(item.url);
+                WeChatHtmlToMarkdown.Article article = WeChatHtmlToMarkdown.extractArticle(html, item.url);
+                if (!article.title.isEmpty()) {
+                    title = article.title;
+                }
+                if (!article.author.isEmpty()) {
+                    author = article.author;
+                }
+                publishTime = article.publishTime;
+
+                if (article.blockedByCaptcha) {
+                    extraNote = "> ⚠️ 微信触发安全验证，仅保存了文章标题与链接。";
+                } else if (!article.bodyHtml.isEmpty()) {
+                    final int[] imgCounter = new int[] { 0 };
+                    bodyMarkdown = WeChatHtmlToMarkdown.htmlToMarkdown(
+                            article.bodyHtml,
+                            new WeChatHtmlToMarkdown.ImageResolver() {
+                                @Override
+                                public String resolve(String originalUrl) {
+                                    if (!config.uploadImages) {
+                                        return originalUrl;
+                                    }
+                                    if (imgCounter[0] >= MAX_IMAGES_PER_ARTICLE) {
+                                        return originalUrl;
+                                    }
+                                    imgCounter[0]++;
+                                    WeChatArticleFetcher.ImageData img =
+                                            WeChatArticleFetcher.downloadImage(originalUrl, imgCounter[0]);
+                                    if (img == null) {
+                                        return originalUrl;
+                                    }
+                                    MemosClient.ResourceRef ref = MemosClient.uploadResource(
+                                            config, img.bytes, img.filename, img.mimeType);
+                                    if (ref != null && ref.markdownUrl != null && !ref.markdownUrl.isEmpty()) {
+                                        uploadedResources.add(ref);
+                                        return ref.markdownUrl;
+                                    }
+                                    return originalUrl;
+                                }
+                            }
+                    );
+                } else {
+                    extraNote = "> 未解析到正文容器，已保存标题与原文链接。";
+                }
+            } catch (Exception e) {
+                extraNote = "> 抓取正文失败（" + e.getMessage() + "），已保存标题与原文链接。";
+            }
+        } else if (SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type)) {
+            bodyMarkdown = item.text != null && !item.text.trim().isEmpty()
+                    ? item.text.trim()
+                    : "点击上方原文链接在微信中观看视频号内容。";
+        }
+
+        if (bodyMarkdown.isEmpty() && !extraNote.isEmpty()) {
+            bodyMarkdown = extraNote;
+        } else if (!extraNote.isEmpty()) {
+            bodyMarkdown = extraNote + "\n\n" + bodyMarkdown;
+        }
+
+        String markdown = WeChatHtmlToMarkdown.composeMemoMarkdown(
+                title, author, publishTime, item.url, bodyMarkdown, tagLine);
+        MemosClient.CreateResult result = MemosClient.createMemo(config, markdown, uploadedResources);
+        if (result.success && !uploadedResources.isEmpty()) {
+            return new MemosClient.CreateResult(true, result.memoName,
+                    "已发送（含 " + uploadedResources.size() + " 张图片）");
+        }
+        return result;
+    }
+
+    private static String buildTagLine(String baseTags, String type) {
+        StringBuilder sb = new StringBuilder();
+        if (baseTags != null && !baseTags.trim().isEmpty()) {
+            sb.append(baseTags.trim());
+        }
+        String typeTag = SharedItemParser.TYPE_WECHAT_VIDEO.equals(type) ? "#视频号" : "#公众号";
+        if (sb.indexOf(typeTag) < 0) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(typeTag);
+        }
+        return sb.toString();
+    }
+}
