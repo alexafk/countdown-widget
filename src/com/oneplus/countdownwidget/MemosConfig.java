@@ -1,7 +1,7 @@
 package com.oneplus.countdownwidget;
 
 /**
- * 自建 Memos 同步配置模型。
+ * 自建 Memos 与视频号解析服务配置模型。
  */
 public final class MemosConfig {
 
@@ -22,9 +22,17 @@ public final class MemosConfig {
     public final String tags;
     public final boolean autoSync;
     public final boolean uploadImages;
+    public final String sphParserUrl;
+    public final String sphParserToken;
 
     public MemosConfig(String serverUrl, String accessToken, String visibility,
                        String apiMode, String tags, boolean autoSync, boolean uploadImages) {
+        this(serverUrl, accessToken, visibility, apiMode, tags, autoSync, uploadImages, "", "");
+    }
+
+    public MemosConfig(String serverUrl, String accessToken, String visibility,
+                       String apiMode, String tags, boolean autoSync, boolean uploadImages,
+                       String sphParserUrl, String sphParserToken) {
         this.serverUrl = normalizeUrl(serverUrl);
         this.accessToken = accessToken == null ? "" : accessToken.trim();
         this.visibility = normalizeVisibility(visibility);
@@ -32,10 +40,16 @@ public final class MemosConfig {
         this.tags = (tags == null || tags.trim().isEmpty()) ? DEFAULT_TAGS : tags.trim();
         this.autoSync = autoSync;
         this.uploadImages = uploadImages;
+        this.sphParserUrl = normalizeUrl(sphParserUrl);
+        this.sphParserToken = sphParserToken == null ? "" : sphParserToken.trim();
     }
 
     public boolean isConfigured() {
         return !serverUrl.isEmpty() && !accessToken.isEmpty();
+    }
+
+    public boolean hasSphParser() {
+        return !sphParserUrl.isEmpty();
     }
 
     public static String normalizeUrl(String raw) {

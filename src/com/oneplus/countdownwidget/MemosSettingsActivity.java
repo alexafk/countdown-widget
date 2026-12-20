@@ -23,6 +23,8 @@ public class MemosSettingsActivity extends Activity {
     private RadioGroup radioVisibility;
     private Switch switchAutoSync;
     private Switch switchUploadImages;
+    private EditText editSphParserUrl;
+    private EditText editSphParserToken;
     private TextView txtTestResult;
     private Button btnTest;
 
@@ -38,6 +40,8 @@ public class MemosSettingsActivity extends Activity {
         radioVisibility = findViewById(R.id.radio_visibility);
         switchAutoSync = findViewById(R.id.switch_auto_sync);
         switchUploadImages = findViewById(R.id.switch_upload_images);
+        editSphParserUrl = findViewById(R.id.edit_sph_parser_url);
+        editSphParserToken = findViewById(R.id.edit_sph_parser_token);
         txtTestResult = findViewById(R.id.txt_test_result);
         btnTest = findViewById(R.id.btn_test_connection);
 
@@ -47,6 +51,8 @@ public class MemosSettingsActivity extends Activity {
         editTags.setText(cfg.tags);
         switchAutoSync.setChecked(cfg.autoSync);
         switchUploadImages.setChecked(cfg.uploadImages);
+        editSphParserUrl.setText(cfg.sphParserUrl);
+        editSphParserToken.setText(cfg.sphParserToken);
 
         if (MemosConfig.API_V2.equals(cfg.apiMode)) {
             ((RadioButton) findViewById(R.id.api_v2)).setChecked(true);
@@ -113,7 +119,9 @@ public class MemosSettingsActivity extends Activity {
                 apiMode,
                 editTags.getText() == null ? "" : editTags.getText().toString(),
                 switchAutoSync.isChecked(),
-                switchUploadImages.isChecked()
+                switchUploadImages.isChecked(),
+                editSphParserUrl.getText() == null ? "" : editSphParserUrl.getText().toString(),
+                editSphParserToken.getText() == null ? "" : editSphParserToken.getText().toString()
         );
     }
 
@@ -126,26 +134,34 @@ public class MemosSettingsActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                final StringBuilder sb = new StringBuilder();
+                boolean allOk = true;
                 try {
-                    final String msg = MemosClient.testConnection(cfg);
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            btnTest.setEnabled(true);
-                            txtTestResult.setTextColor(0xFF10B981);
-                            txtTestResult.setText("✓ " + msg);
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            btnTest.setEnabled(true);
-                            txtTestResult.setTextColor(0xFFEF4444);
-                            txtTestResult.setText("✗ " + e.getMessage());
-                        }
-                    });
+                    String memosMsg = MemosClient.testConnection(cfg);
+                    sb.append("✓ Memos: ").append(memosMsg);
+                } catch (Exception e) {
+                    allOk = false;
+                    sb.append("✗ Memos: ").append(e.getMessage());
                 }
+                if (cfg.hasSphParser()) {
+                    sb.append('\n');
+                    try {
+                        String sphMsg = SphParserClient.testParserConnection(cfg);
+                        sb.append("✓ ").append(sphMsg);
+                    } catch (Exception e) {
+                        allOk = false;
+                        sb.append("✗ ").append(e.getMessage());
+                    }
+                }
+                final boolean finalOk = allOk;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        btnTest.setEnabled(true);
+                        txtTestResult.setTextColor(finalOk ? 0xFF10B981 : 0xFFEF4444);
+                        txtTestResult.setText(sb.toString());
+                    }
+                });
             }
         }).start();
     }

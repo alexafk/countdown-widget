@@ -4,7 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * 基于 SharedPreferences 持久化自建 Memos 服务器设置。
+ * 基于 SharedPreferences 持久化自建 Memos 服务器及视频号解析服务设置。
  */
 public final class MemosPreferences {
 
@@ -16,6 +16,8 @@ public final class MemosPreferences {
     private static final String KEY_TAGS = "tags";
     private static final String KEY_AUTO_SYNC = "auto_sync";
     private static final String KEY_UPLOAD_IMAGES = "upload_images";
+    private static final String KEY_SPH_PARSER_URL = "sph_parser_url";
+    private static final String KEY_SPH_PARSER_TOKEN = "sph_parser_token";
 
     private MemosPreferences() {
     }
@@ -33,6 +35,8 @@ public final class MemosPreferences {
                 .putString(KEY_TAGS, config.tags)
                 .putBoolean(KEY_AUTO_SYNC, config.autoSync)
                 .putBoolean(KEY_UPLOAD_IMAGES, config.uploadImages)
+                .putString(KEY_SPH_PARSER_URL, config.sphParserUrl)
+                .putString(KEY_SPH_PARSER_TOKEN, config.sphParserToken)
                 .apply();
     }
 
@@ -45,7 +49,9 @@ public final class MemosPreferences {
                 p.getString(KEY_API_MODE, MemosConfig.API_AUTO),
                 p.getString(KEY_TAGS, MemosConfig.DEFAULT_TAGS),
                 p.getBoolean(KEY_AUTO_SYNC, true),
-                p.getBoolean(KEY_UPLOAD_IMAGES, true)
+                p.getBoolean(KEY_UPLOAD_IMAGES, true),
+                p.getString(KEY_SPH_PARSER_URL, ""),
+                p.getString(KEY_SPH_PARSER_TOKEN, "")
         );
     }
 }

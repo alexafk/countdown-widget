@@ -1,6 +1,7 @@
 import com.oneplus.countdownwidget.AlarmFormatter;
 import com.oneplus.countdownwidget.CountdownFormatter;
 import com.oneplus.countdownwidget.SharedItemParser;
+import com.oneplus.countdownwidget.SphMetaParser;
 import com.oneplus.countdownwidget.WeChatHtmlToMarkdown;
 import com.oneplus.countdownwidget.WidgetSizeCalculator;
 
@@ -281,6 +282,29 @@ public class CountdownFormatterTest {
         }
         assertTrue(chunks.get(0).contains("第1段："), "first chunk keeps start");
         assertTrue(chunks.get(chunks.size() - 1).contains("第90段："), "last chunk keeps end");
+
+        // 视频号公开页元数据提取与 Markdown 组装测试
+        String sphHtml =
+                "<html><head>"
+                + "<meta content=\"阿卡贝拉纯人声 &amp; 搞笑\" property=\"og:title\" />"
+                + "<meta property=\"og:description\" content=\"本色出演精彩合集\" />"
+                + "<meta property=\"og:image\" content=\"//wx.qlogo.cn/cover.jpg\" />"
+                + "<meta property=\"og:article:author\" content=\"纯人声小队\" />"
+                + "</head></html>";
+        SphMetaParser.Meta sphMeta = SphMetaParser.parsePublicPreviewHtml(sphHtml);
+        assertEq("阿卡贝拉纯人声 & 搞笑", sphMeta.title, "sph og title");
+        assertEq("本色出演精彩合集", sphMeta.description, "sph og desc");
+        assertEq("https://wx.qlogo.cn/cover.jpg", sphMeta.coverUrl, "sph og image normalized");
+        assertEq("纯人声小队", sphMeta.author, "sph og author");
+
+        SphMetaParser.Meta webhookMeta = new SphMetaParser.Meta(
+                sphMeta.title, sphMeta.author, sphMeta.description,
+                sphMeta.coverUrl, "http://43.143.1.177:8787/media/abc.mp4", "");
+        String sphMd = SphMetaParser.buildVideoBodyMarkdown(
+                webhookMeta, "fallback", "/file/attachments/a1/wx_img_1.jpg");
+        assertTrue(sphMd.contains("![视频封面](/file/attachments/a1/wx_img_1.jpg)"), "sph md saved cover");
+        assertTrue(sphMd.contains("[🎬 无水印视频下载 / 播放](http://43.143.1.177:8787/media/abc.mp4)"), "sph md video url");
+        assertTrue(sphMd.contains("本色出演精彩合集"), "sph md desc");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }

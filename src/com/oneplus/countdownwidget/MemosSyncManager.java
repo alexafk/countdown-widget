@@ -144,9 +144,45 @@ public final class MemosSyncManager {
                 extraNote = "> 抓取正文失败（" + e.getMessage() + "），已保存标题与原文链接。";
             }
         } else if (SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type)) {
-            bodyMarkdown = item.text != null && !item.text.trim().isEmpty()
-                    ? item.text.trim()
-                    : "点击上方原文链接在微信中观看视频号内容。";
+            SphMetaParser.Meta meta = SphParserClient.resolve(config, targetUrl);
+            if (!meta.title.isEmpty()) {
+                title = meta.title;
+            }
+            if (!meta.author.isEmpty()) {
+                author = meta.author;
+            }
+            String savedCoverUrl = "";
+            if (!meta.coverUrl.isEmpty() && config.uploadImages) {
+                WeChatArticleFetcher.ImageData coverImg =
+                        WeChatArticleFetcher.downloadImage(meta.coverUrl, 1);
+                if (coverImg != null) {
+                    MemosClient.UploadResult upRes = MemosClient.uploadResourceDetailed(
+                            config, coverImg.bytes, coverImg.filename, coverImg.mimeType);
+                    if (upRes.ref != null && upRes.ref.markdownUrl != null && !upRes.ref.markdownUrl.isEmpty()) {
+                        uploadedResources.add(upRes.ref);
+                        savedCoverUrl = upRes.ref.markdownUrl;
+                    }
+                }
+            }
+            bodyMarkdown = SphMetaParser.buildVideoBodyMarkdown(meta, item.text, savedCoverUrl);
+            if (bodyMarkdown.isEmpty()) {
+                bodyMarkdown = "点击上方原文链接在微信中观看视频号内容。";
+            }
+
+            if (imageRateLimited[0]) {
+                try {
+                    Thread.sleep(3000L);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            String markdown = WeChatHtmlToMarkdown.composeMemoMarkdown(
+                    title, author, publishTime, targetUrl, bodyMarkdown, tagLine);
+            MemosClient.CreateResult result = MemosClient.createMemo(config, markdown, uploadedResources);
+            if (result.success && !meta.videoUrl.isEmpty()) {
+                return new MemosClient.CreateResult(true, result.memoName, "已发送视频号（含无水印直链）");
+            }
+            return result;
         }
 
         if (bodyMarkdown.isEmpty() && !extraNote.isEmpty()) {
