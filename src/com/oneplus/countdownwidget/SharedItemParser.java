@@ -1,5 +1,7 @@
 package com.oneplus.countdownwidget;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -41,7 +43,7 @@ public final class SharedItemParser {
     }
 
     /**
-     * 解析微信转发的聊天记录.txt 内容，逐行提取公众号链接和视频号链接（自动忽略图片、视频和普通文本）。
+     * 解析微信转发的聊天记录.txt 内容，支持跨行标题与 URL 关联，仅提取公众号和视频号/标记链接（自动忽略图片、视频和纯文本）。
      */
     public static List<ParsedText> parseWeChatChatLog(String chatLogText) {
         List<ParsedText> results = new ArrayList<>();
@@ -49,6 +51,9 @@ public final class SharedItemParser {
             return results;
         }
         String[] lines = chatLogText.split("\\r?\\n");
+        String pendingHintType = "";
+        String pendingTitle = "";
+
         for (String rawLine : lines) {
             if (rawLine == null) {
                 continue;
@@ -57,31 +62,104 @@ public final class SharedItemParser {
             if (line.isEmpty()) {
                 continue;
             }
-            // 明确跳过图片/视频/文件占位行
+            // 明确跳过图片/视频/文件占位行，并清空跨行暂存
             if (line.startsWith("[图片]") || line.startsWith("[视频]") || line.startsWith("[文件]")
                     || line.startsWith("[语音]") || line.startsWith("[表情]")) {
+                pendingHintType = "";
+                pendingTitle = "";
                 continue;
             }
+
             String hintType = "";
+            boolean explicitLinkTag = false;
             if (line.startsWith("[视频号]")) {
                 hintType = TYPE_WECHAT_VIDEO;
                 line = line.substring("[视频号]".length()).trim();
             } else if (line.startsWith("[链接]")) {
+                explicitLinkTag = true;
                 line = line.substring("[链接]".length()).trim();
             } else if (line.startsWith("[公众号]")) {
                 hintType = TYPE_WECHAT_ARTICLE;
+                explicitLinkTag = true;
                 line = line.substring("[公众号]".length()).trim();
             }
 
-            ParsedText parsed = parseText("", line);
-            if (!hintType.isEmpty() && !parsed.url.isEmpty() && TYPE_LINK.equals(parsed.type)) {
-                parsed = new ParsedText(hintType, parsed.title, parsed.url, parsed.text);
+            String urlInLine = extractFirstUrl(line);
+            if (urlInLine.isEmpty()) {
+                // 本行不含 URL：若已有标签或有实质内容，则暂存以便与下一行 URL 合并
+                if (!line.isEmpty()) {
+                    if (!hintType.isEmpty()) {
+                        pendingHintType = hintType;
+                        pendingTitle = line;
+                    } else if (explicitLinkTag) {
+                        pendingHintType = TYPE_LINK;
+                        pendingTitle = line;
+                    } else {
+                        // 无标签的普通文本行，暂存为候选标题（若之前未有明确标签，则重置为普通）
+                        pendingHintType = "";
+                        pendingTitle = line;
+                    }
+                }
+                continue;
             }
-            if (parsed.isWeChatLink() && !parsed.url.isEmpty()) {
+
+            // 本行包含 URL：若本行无自带标题，则尝试使用上一行暂存的标题与标签
+            String effectiveSubject = "";
+            String effectiveHint = hintType;
+            String withoutUrl = line.replace(urlInLine, "").replaceAll("\\s+", " ")
+                    .replaceAll("^[\\-—:|]+|[\\-—:|]+$", "").trim();
+            if (withoutUrl.isEmpty() && !pendingTitle.isEmpty()) {
+                effectiveSubject = pendingTitle;
+            }
+            if (effectiveHint.isEmpty() && !pendingHintType.isEmpty()) {
+                effectiveHint = pendingHintType;
+            }
+
+            ParsedText parsed = parseText(effectiveSubject, line);
+            if (!effectiveHint.isEmpty() && !parsed.url.isEmpty() && TYPE_LINK.equals(parsed.type)) {
+                parsed = new ParsedText(effectiveHint, parsed.title, parsed.url, parsed.text);
+            }
+
+            // 只要是公众号/视频号链接，或者明确带 [链接]/[公众号] 标签的 http(s) 链接，均保留
+            boolean accept = parsed.isWeChatLink()
+                    || ((explicitLinkTag || TYPE_LINK.equals(effectiveHint)) && !parsed.url.isEmpty());
+            if (accept && !parsed.url.isEmpty()) {
                 results.add(parsed);
             }
+            pendingHintType = "";
+            pendingTitle = "";
         }
         return results;
+    }
+
+    /**
+     * 智能解码文本字节：优先 UTF-8（含 BOM 剥离），支持 UTF-16 BOM，若出现 UTF-8 解码替换符则自动回退 GBK。
+     */
+    public static String decodeTextBytes(byte[] raw) {
+        if (raw == null || raw.length == 0) {
+            return "";
+        }
+        if (raw.length >= 2) {
+            if ((raw[0] & 0xFF) == 0xFF && (raw[1] & 0xFF) == 0xFE) {
+                return new String(raw, 2, raw.length - 2, StandardCharsets.UTF_16LE);
+            }
+            if ((raw[0] & 0xFF) == 0xFE && (raw[1] & 0xFF) == 0xFF) {
+                return new String(raw, 2, raw.length - 2, StandardCharsets.UTF_16BE);
+            }
+        }
+        int offset = 0;
+        if (raw.length >= 3 && (raw[0] & 0xFF) == 0xEF
+                && (raw[1] & 0xFF) == 0xBB && (raw[2] & 0xFF) == 0xBF) {
+            offset = 3;
+        }
+        String utf8 = new String(raw, offset, raw.length - offset, StandardCharsets.UTF_8);
+        if (utf8.indexOf('\uFFFD') >= 0) {
+            try {
+                return new String(raw, Charset.forName("GBK"));
+            } catch (Exception ignored) {
+            }
+        }
+        return utf8;
     }
 
     private static String stripWeChatPrefix(String s) {

@@ -1,6 +1,7 @@
 package com.oneplus.countdownwidget;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -20,6 +21,8 @@ public final class SharedItemStore {
 
     private static final String INDEX_FILE = "shared_items.json";
     private static final String MEDIA_DIR = "shared_media";
+    private static final String DEBUG_PREF = "shared_receive_debug";
+    private static final String KEY_LAST_LOG = "last_receive_log";
     private static final int MAX_ITEMS = 200;
 
     private SharedItemStore() {
@@ -171,6 +174,16 @@ public final class SharedItemStore {
         }
     }
 
+    public static void saveLastReceiveLog(Context context, String log) {
+        SharedPreferences sp = context.getSharedPreferences(DEBUG_PREF, Context.MODE_PRIVATE);
+        sp.edit().putString(KEY_LAST_LOG, log == null ? "" : log).apply();
+    }
+
+    public static String loadLastReceiveLog(Context context) {
+        SharedPreferences sp = context.getSharedPreferences(DEBUG_PREF, Context.MODE_PRIVATE);
+        return sp.getString(KEY_LAST_LOG, "");
+    }
+
     private static void saveAll(Context context, List<SharedItem> items) {
         JSONArray arr = new JSONArray();
         try {
@@ -188,13 +201,25 @@ public final class SharedItemStore {
                 o.put("memosName", item.memosName);
                 arr.put(o);
             }
+            byte[] data = arr.toString().getBytes(StandardCharsets.UTF_8);
             File file = new File(context.getFilesDir(), INDEX_FILE);
             File tmp = new File(context.getFilesDir(), INDEX_FILE + ".tmp");
             try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+                fos.write(data);
                 fos.getFD().sync();
             }
-            tmp.renameTo(file);
+            if (!tmp.renameTo(file)) {
+                if (file.exists()) {
+                    file.delete();
+                }
+                if (!tmp.renameTo(file)) {
+                    try (FileOutputStream fos = new FileOutputStream(file, false)) {
+                        fos.write(data);
+                        fos.getFD().sync();
+                    }
+                    tmp.delete();
+                }
+            }
         } catch (Exception ignored) {
         }
     }

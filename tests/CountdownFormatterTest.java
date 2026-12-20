@@ -229,6 +229,30 @@ public class CountdownFormatterTest {
         assertTrue(vArt.videoUrls.size() >= 1, "should extract script mpvideo url");
         assertTrue(vArt.videoUrls.contains("https://mpvideo.qpic.cn/0bc3abc.f10002.mp4?dis_k=1&dis_t=2"), "decoded mp4 url");
 
+        // 跨行微信聊天记录（标题在上一行、URL 在下一行）+ 图片/视频混排忽略测试
+        String multiLineChatLog =
+                "·[链接] 跨行标题测试文章\n"
+                + "https://mp.weixin.qq.com/s?mid=1001\n"
+                + "·[图片] 微信图片_1.jpg\n"
+                + "·[视频号] 跨行视频号片段\n"
+                + "https://weixin.qq.com/sph/TEST123\n"
+                + "·[视频] 微信视频_1.mp4\n";
+        java.util.List<SharedItemParser.ParsedText> multiExtracted =
+                SharedItemParser.parseWeChatChatLog(multiLineChatLog);
+        assertEq(2, multiExtracted.size(), "multiline chatlog should extract 2 links");
+        assertEq(SharedItemParser.TYPE_WECHAT_ARTICLE, multiExtracted.get(0).type, "multiline article type");
+        assertEq("跨行标题测试文章", multiExtracted.get(0).title, "multiline article title");
+        assertEq("https://mp.weixin.qq.com/s?mid=1001", multiExtracted.get(0).url, "multiline article url");
+        assertEq(SharedItemParser.TYPE_WECHAT_VIDEO, multiExtracted.get(1).type, "multiline video type");
+        assertEq("跨行视频号片段", multiExtracted.get(1).title, "multiline video title");
+
+        // decodeTextBytes UTF-8 与 GBK 解码测试
+        String sampleCn = "·[链接] 中文测试 https://mp.weixin.qq.com/s/cn1";
+        byte[] utf8Bytes = sampleCn.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] gbkBytes = sampleCn.getBytes(java.nio.charset.Charset.forName("GBK"));
+        assertEq(sampleCn, SharedItemParser.decodeTextBytes(utf8Bytes), "decode utf8");
+        assertEq(sampleCn, SharedItemParser.decodeTextBytes(gbkBytes), "decode gbk");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 

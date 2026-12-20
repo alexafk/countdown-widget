@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout sharedListContainer;
     private TextView sharedEmptyHint;
+    private TextView txtReceiveDiag;
     private TextView txtSharedCount;
     private View btnClearShared;
 
@@ -68,6 +69,7 @@ public class MainActivity extends Activity {
 
         sharedListContainer = findViewById(R.id.shared_list_container);
         sharedEmptyHint = findViewById(R.id.txt_shared_empty);
+        txtReceiveDiag = findViewById(R.id.txt_receive_diag);
         txtSharedCount = findViewById(R.id.txt_shared_count);
         btnClearShared = findViewById(R.id.btn_clear_shared);
 
@@ -87,6 +89,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 SharedItemStore.clearAll(MainActivity.this);
+                SharedItemStore.saveLastReceiveLog(MainActivity.this, "");
                 refreshSharedList();
                 Toast.makeText(MainActivity.this, "已清空收藏记录", Toast.LENGTH_SHORT).show();
             }
@@ -119,6 +122,7 @@ public class MainActivity extends Activity {
             currentTab = intent.getIntExtra(EXTRA_OPEN_TAB, TAB_WIDGETS);
         }
         switchTab(currentTab);
+        refreshSharedList();
     }
 
     @Override
@@ -253,6 +257,14 @@ public class MainActivity extends Activity {
         List<SharedItem> items = SharedItemStore.loadAll(this);
         txtSharedCount.setText("已收到的内容 (" + items.size() + ")");
         btnClearShared.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
+
+        String lastDiag = SharedItemStore.loadLastReceiveLog(this);
+        if (lastDiag != null && !lastDiag.trim().isEmpty()) {
+            txtReceiveDiag.setVisibility(View.VISIBLE);
+            txtReceiveDiag.setText("最近接收记录：" + lastDiag);
+        } else {
+            txtReceiveDiag.setVisibility(View.GONE);
+        }
 
         if (items.isEmpty()) {
             sharedEmptyHint.setVisibility(View.VISIBLE);
