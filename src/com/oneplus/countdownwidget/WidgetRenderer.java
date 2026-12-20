@@ -12,7 +12,12 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -119,7 +124,22 @@ public final class WidgetRenderer {
     }
 
     /**
-     * 更新单个桌面小工具（支持 1×1 极简 "N天"、2×1 常规横条、2×2 大卡片以及任意缩放时的连续字号调节）。
+     * 生成带指定系统字体族与粗细的 SpannableString，可通过 RemoteViews 原生跨进程渲染。
+     */
+    public static CharSequence applyFont(String text, WidgetConfig config) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        SpannableString span = new SpannableString(text);
+        int len = text.length();
+        span.setSpan(new TypefaceSpan(config.getFontFamily()), 0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new StyleSpan(config.isFontBold() ? Typeface.BOLD : Typeface.NORMAL),
+                0, len, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
+    }
+
+    /**
+     * 更新单个桌面小工具（支持 1×1 极简 "N天"/"N"、2×1 常规横条、2×2 大卡片、自定义字号与字体）。
      */
     public static void updateWidget(Context context, AppWidgetManager manager, int widgetId) {
         WidgetConfig config = WidgetPreferences.load(context, widgetId);
@@ -147,8 +167,9 @@ public final class WidgetRenderer {
         LocalDate today = LocalDate.now();
         LocalDate target = CountdownFormatter.parseDate(config.targetDate, LocalDate.parse(WidgetConfig.DEFAULT_DATE));
         CountdownFormatter.Result result = CountdownFormatter.format(today, target);
+        String effectiveUnit = config.showUnit ? result.unitText : "";
         WidgetSizeCalculator.Metrics metrics = WidgetSizeCalculator.calculate(
-                widthDp, heightDp, result.valueText, result.unitText);
+                widthDp, heightDp, result.valueText, effectiveUnit, config.fontScalePercent);
 
         int layoutId;
         if (metrics.mode == WidgetSizeCalculator.Mode.TINY) {
@@ -182,23 +203,23 @@ public final class WidgetRenderer {
                 : padPx;
         views.setViewPadding(R.id.widget_content, padPx, padVertPx, padPx, padVertPx);
 
-        // 主天数与单位（所有尺寸模式都显示）
-        views.setTextViewText(R.id.widget_days, result.valueText);
+        // 主天数与单位（应用用户选择的字体与字号倍率）
+        views.setTextViewText(R.id.widget_days, applyFont(result.valueText, config));
         views.setTextColor(R.id.widget_days, palette.valueColor);
         views.setTextViewTextSize(R.id.widget_days, TypedValue.COMPLEX_UNIT_SP, metrics.daysSp);
 
-        if (result.unitText.isEmpty()) {
+        if (effectiveUnit.isEmpty()) {
             views.setViewVisibility(R.id.widget_unit, View.GONE);
         } else {
             views.setViewVisibility(R.id.widget_unit, View.VISIBLE);
-            views.setTextViewText(R.id.widget_unit, result.unitText);
+            views.setTextViewText(R.id.widget_unit, applyFont(effectiveUnit, config));
             views.setTextColor(R.id.widget_unit, palette.subTextColor);
             views.setTextViewTextSize(R.id.widget_unit, TypedValue.COMPLEX_UNIT_SP, metrics.unitSp);
         }
 
         // 非极小尺寸时展示标题、状态标签与目标日期，并随尺寸动态调节字号
         if (metrics.mode != WidgetSizeCalculator.Mode.TINY) {
-            views.setTextViewText(R.id.widget_title, config.title);
+            views.setTextViewText(R.id.widget_title, applyFont(config.title, config));
             views.setTextColor(R.id.widget_title, palette.titleColor);
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, metrics.titleSp);
 

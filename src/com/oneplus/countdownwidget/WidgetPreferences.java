@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 基于 SharedPreferences 按 appWidgetId 独立读写小工具配置。
+ * 基于 SharedPreferences 按 appWidgetId 独立读写小工具配置（向后兼容旧版配置项）。
  */
 public final class WidgetPreferences {
 
@@ -20,6 +20,9 @@ public final class WidgetPreferences {
     private static final String SUFFIX_THEME = "_theme";
     private static final String SUFFIX_ALPHA = "_alpha";
     private static final String SUFFIX_ACCENT = "_accent";
+    private static final String SUFFIX_SHOW_UNIT = "_show_unit";
+    private static final String SUFFIX_FONT_SCALE = "_font_scale";
+    private static final String SUFFIX_FONT_FAMILY = "_font_family";
 
     private WidgetPreferences() {
     }
@@ -36,6 +39,9 @@ public final class WidgetPreferences {
                 .putInt(p + SUFFIX_THEME, config.themeMode)
                 .putInt(p + SUFFIX_ALPHA, config.bgAlpha)
                 .putInt(p + SUFFIX_ACCENT, config.accentIndex)
+                .putBoolean(p + SUFFIX_SHOW_UNIT, config.showUnit)
+                .putInt(p + SUFFIX_FONT_SCALE, config.fontScalePercent)
+                .putInt(p + SUFFIX_FONT_FAMILY, config.fontFamilyIndex)
                 .apply();
     }
 
@@ -47,7 +53,10 @@ public final class WidgetPreferences {
         int theme = prefs.getInt(p + SUFFIX_THEME, WidgetConfig.DEFAULT_THEME);
         int alpha = prefs.getInt(p + SUFFIX_ALPHA, WidgetConfig.DEFAULT_BG_ALPHA);
         int accent = prefs.getInt(p + SUFFIX_ACCENT, WidgetConfig.DEFAULT_ACCENT_INDEX);
-        return new WidgetConfig(widgetId, title, date, theme, alpha, accent);
+        boolean showUnit = prefs.getBoolean(p + SUFFIX_SHOW_UNIT, WidgetConfig.DEFAULT_SHOW_UNIT);
+        int fontScale = prefs.getInt(p + SUFFIX_FONT_SCALE, WidgetConfig.DEFAULT_FONT_SCALE);
+        int fontFamily = prefs.getInt(p + SUFFIX_FONT_FAMILY, WidgetConfig.DEFAULT_FONT_FAMILY_INDEX);
+        return new WidgetConfig(widgetId, title, date, theme, alpha, accent, showUnit, fontScale, fontFamily);
     }
 
     public static boolean exists(Context context, int widgetId) {
@@ -62,6 +71,9 @@ public final class WidgetPreferences {
                 .remove(p + SUFFIX_THEME)
                 .remove(p + SUFFIX_ALPHA)
                 .remove(p + SUFFIX_ACCENT)
+                .remove(p + SUFFIX_SHOW_UNIT)
+                .remove(p + SUFFIX_FONT_SCALE)
+                .remove(p + SUFFIX_FONT_FAMILY)
                 .apply();
     }
 

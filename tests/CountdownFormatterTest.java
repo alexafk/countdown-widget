@@ -84,6 +84,18 @@ public class CountdownFormatterTest {
         WidgetSizeCalculator.Metrics tiny4Digits = WidgetSizeCalculator.calculate(64, 64, "1234", "天");
         assertTrue(tiny4Digits.daysSp < tinyNormal.daysSp, "4-digit tiny text should shrink");
 
+        // 关闭“天”字单位后，同样尺寸下纯数字字号更大或至少不小于带单位时
+        WidgetSizeCalculator.Metrics tinyNoUnit = WidgetSizeCalculator.calculate(64, 64, "12", "");
+        WidgetSizeCalculator.Metrics tinyWithUnit = WidgetSizeCalculator.calculate(64, 64, "12", "天");
+        assertTrue(tinyNoUnit.daysSp >= tinyWithUnit.daysSp, "hiding unit should give equal or larger font");
+
+        // 用户自定义字号倍率缩放测试（60% < 100% < 160%）
+        WidgetSizeCalculator.Metrics scaleSmall = WidgetSizeCalculator.calculate(160, 72, "12", "天", 70);
+        WidgetSizeCalculator.Metrics scaleDefault = WidgetSizeCalculator.calculate(160, 72, "12", "天", 100);
+        WidgetSizeCalculator.Metrics scaleLarge = WidgetSizeCalculator.calculate(160, 72, "12", "天", 150);
+        assertTrue(scaleSmall.daysSp < scaleDefault.daysSp, "70% scale should be smaller than 100%");
+        assertTrue(scaleDefault.daysSp < scaleLarge.daysSp, "150% scale should be larger than 100%");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 

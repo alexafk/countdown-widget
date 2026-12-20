@@ -15,6 +15,9 @@ public final class WidgetConfig {
     public static final int DEFAULT_THEME = THEME_SYSTEM;
     public static final int DEFAULT_BG_ALPHA = 78; // 0..100
     public static final int DEFAULT_ACCENT_INDEX = 0;
+    public static final boolean DEFAULT_SHOW_UNIT = true;
+    public static final int DEFAULT_FONT_SCALE = 100; // 60..160 (%)
+    public static final int DEFAULT_FONT_FAMILY_INDEX = 0;
 
     // 预设强调色（科技蓝、珊瑚红、翡翠绿、琥珀橙、纯白、曜石黑）
     public static final int[] ACCENT_COLORS = new int[] {
@@ -30,30 +33,63 @@ public final class WidgetConfig {
             "科技蓝", "珊瑚红", "翡翠绿", "琥珀橙", "纯白", "曜石黑"
     };
 
+    // 预设系统字体（通过 TypefaceSpan 原生跨进程渲染，零额外 APK 体积）
+    public static final String[] FONT_FAMILIES = new String[] {
+            "sans-serif",
+            "sans-serif-condensed",
+            "sans-serif-light",
+            "serif",
+            "monospace"
+    };
+
+    public static final String[] FONT_NAMES = new String[] {
+            "默认", "窄体", "纤细", "衬线", "等宽"
+    };
+
+    public static final boolean[] FONT_BOLD = new boolean[] {
+            true, true, false, true, true
+    };
+
     public int widgetId;
     public String title;
     public String targetDate;
     public int themeMode;
     public int bgAlpha;
     public int accentIndex;
+    public boolean showUnit;
+    public int fontScalePercent;
+    public int fontFamilyIndex;
 
     public WidgetConfig(int widgetId, String title, String targetDate,
-                        int themeMode, int bgAlpha, int accentIndex) {
+                        int themeMode, int bgAlpha, int accentIndex,
+                        boolean showUnit, int fontScalePercent, int fontFamilyIndex) {
         this.widgetId = widgetId;
         this.title = (title == null || title.trim().isEmpty()) ? DEFAULT_TITLE : title.trim();
         this.targetDate = (targetDate == null || targetDate.trim().isEmpty()) ? DEFAULT_DATE : targetDate.trim();
         this.themeMode = clamp(themeMode, THEME_SYSTEM, THEME_TRANSPARENT);
         this.bgAlpha = clamp(bgAlpha, 0, 100);
         this.accentIndex = clamp(accentIndex, 0, ACCENT_COLORS.length - 1);
+        this.showUnit = showUnit;
+        this.fontScalePercent = clamp(fontScalePercent, 60, 160);
+        this.fontFamilyIndex = clamp(fontFamilyIndex, 0, FONT_FAMILIES.length - 1);
     }
 
     public static WidgetConfig createDefault(int widgetId) {
         return new WidgetConfig(widgetId, DEFAULT_TITLE, DEFAULT_DATE,
-                DEFAULT_THEME, DEFAULT_BG_ALPHA, DEFAULT_ACCENT_INDEX);
+                DEFAULT_THEME, DEFAULT_BG_ALPHA, DEFAULT_ACCENT_INDEX,
+                DEFAULT_SHOW_UNIT, DEFAULT_FONT_SCALE, DEFAULT_FONT_FAMILY_INDEX);
     }
 
     public int getAccentColor() {
         return ACCENT_COLORS[clamp(accentIndex, 0, ACCENT_COLORS.length - 1)];
+    }
+
+    public String getFontFamily() {
+        return FONT_FAMILIES[clamp(fontFamilyIndex, 0, FONT_FAMILIES.length - 1)];
+    }
+
+    public boolean isFontBold() {
+        return FONT_BOLD[clamp(fontFamilyIndex, 0, FONT_BOLD.length - 1)];
     }
 
     private static int clamp(int value, int min, int max) {

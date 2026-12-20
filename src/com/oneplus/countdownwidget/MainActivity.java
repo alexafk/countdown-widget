@@ -91,8 +91,9 @@ public class MainActivity extends Activity {
             dateTv.setTextColor(getColor(R.color.text_secondary));
             left.addView(dateTv);
 
+            String unit = cfg.showUnit ? result.unitText : "";
             TextView daysTv = new TextView(this);
-            daysTv.setText(result.valueText + (result.unitText.isEmpty() ? "" : " " + result.unitText));
+            daysTv.setText(WidgetRenderer.applyFont(result.valueText + (unit.isEmpty() ? "" : " " + unit), cfg));
             daysTv.setTextSize(20f);
             daysTv.setTextColor(cfg.getAccentColor() == 0xFFFFFFFF ? getColor(R.color.text_primary) : cfg.getAccentColor());
 

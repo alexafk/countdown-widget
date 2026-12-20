@@ -9,15 +9,18 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.DatePicker;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -36,6 +39,10 @@ public class WidgetConfigActivity extends Activity {
     private RadioGroup radioTheme;
     private SeekBar seekAlpha;
     private TextView txtAlphaValue;
+    private Switch switchShowUnit;
+    private SeekBar seekFontScale;
+    private TextView txtFontScaleValue;
+    private LinearLayout layoutFontRow;
     private LinearLayout layoutAccentRow;
 
     // 预览区域视图
@@ -50,7 +57,11 @@ public class WidgetConfigActivity extends Activity {
     private int selectedTheme = WidgetConfig.THEME_SYSTEM;
     private int selectedAlpha = WidgetConfig.DEFAULT_BG_ALPHA;
     private int selectedAccent = WidgetConfig.DEFAULT_ACCENT_INDEX;
+    private boolean selectedShowUnit = WidgetConfig.DEFAULT_SHOW_UNIT;
+    private int selectedFontScale = WidgetConfig.DEFAULT_FONT_SCALE;
+    private int selectedFontFamily = WidgetConfig.DEFAULT_FONT_FAMILY_INDEX;
     private final View[] accentDots = new View[WidgetConfig.ACCENT_COLORS.length];
+    private final TextView[] fontChips = new TextView[WidgetConfig.FONT_FAMILIES.length];
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,6 +90,9 @@ public class WidgetConfigActivity extends Activity {
         selectedTheme = config.themeMode;
         selectedAlpha = config.bgAlpha;
         selectedAccent = config.accentIndex;
+        selectedShowUnit = config.showUnit;
+        selectedFontScale = config.fontScalePercent;
+        selectedFontFamily = config.fontFamilyIndex;
 
         setContentView(R.layout.activity_config);
         bindViews();
@@ -93,6 +107,10 @@ public class WidgetConfigActivity extends Activity {
         radioTheme = findViewById(R.id.radio_theme);
         seekAlpha = findViewById(R.id.seek_alpha);
         txtAlphaValue = findViewById(R.id.txt_alpha_value);
+        switchShowUnit = findViewById(R.id.switch_show_unit);
+        seekFontScale = findViewById(R.id.seek_font_scale);
+        txtFontScaleValue = findViewById(R.id.txt_font_scale_value);
+        layoutFontRow = findViewById(R.id.layout_font_row);
         layoutAccentRow = findViewById(R.id.layout_accent_row);
 
         previewCard = findViewById(R.id.preview_card);
@@ -102,7 +120,60 @@ public class WidgetConfigActivity extends Activity {
         previewUnit = findViewById(R.id.preview_unit);
         previewDate = findViewById(R.id.preview_date);
 
+        buildFontChips();
         buildAccentPaletteDots();
+    }
+
+    private void buildFontChips() {
+        layoutFontRow.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round(14 * density);
+        int padV = Math.round(8 * density);
+        int margin = Math.round(8 * density);
+
+        for (int i = 0; i < WidgetConfig.FONT_FAMILIES.length; i++) {
+            final int index = i;
+            TextView chip = new TextView(this);
+            WidgetConfig temp = new WidgetConfig(0, "x", WidgetConfig.DEFAULT_DATE,
+                    selectedTheme, selectedAlpha, selectedAccent, true, 100, i);
+            chip.setText(WidgetRenderer.applyFont(WidgetConfig.FONT_NAMES[i], temp));
+            chip.setTextSize(13f);
+            chip.setPadding(padH, padV, padH, padV);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            lp.setMargins(0, 0, margin, 0);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedFontFamily = index;
+                    refreshFontChipStyles();
+                    updatePreview();
+                }
+            });
+            fontChips[i] = chip;
+            layoutFontRow.addView(chip);
+        }
+    }
+
+    private void refreshFontChipStyles() {
+        float density = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < fontChips.length; i++) {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(10 * density);
+            if (i == selectedFontFamily) {
+                gd.setColor(0x223B82F6);
+                gd.setStroke(Math.round(2 * density), getColor(R.color.accent_blue));
+                fontChips[i].setTextColor(getColor(R.color.accent_blue));
+            } else {
+                gd.setColor(getColor(R.color.input_bg));
+                gd.setStroke(Math.round(1 * density), getColor(R.color.card_stroke));
+                fontChips[i].setTextColor(getColor(R.color.text_primary));
+            }
+            fontChips[i].setBackground(gd);
+        }
     }
 
     private void buildAccentPaletteDots() {
@@ -165,6 +236,11 @@ public class WidgetConfigActivity extends Activity {
         seekAlpha.setProgress(selectedAlpha);
         txtAlphaValue.setText(selectedAlpha + "%");
         seekAlpha.setEnabled(selectedTheme != WidgetConfig.THEME_TRANSPARENT);
+
+        switchShowUnit.setChecked(selectedShowUnit);
+        seekFontScale.setProgress(Math.max(0, Math.min(100, selectedFontScale - 60)));
+        txtFontScaleValue.setText(selectedFontScale + "%");
+        refreshFontChipStyles();
         refreshAccentDotBorders();
     }
 
@@ -245,6 +321,31 @@ public class WidgetConfigActivity extends Activity {
             }
         });
 
+        switchShowUnit.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                selectedShowUnit = isChecked;
+                updatePreview();
+            }
+        });
+
+        seekFontScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                selectedFontScale = 60 + progress;
+                txtFontScaleValue.setText(selectedFontScale + "%");
+                updatePreview();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+
         findViewById(R.id.btn_cancel).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -289,7 +390,10 @@ public class WidgetConfigActivity extends Activity {
                 selectedDate.format(CountdownFormatter.ISO_FORMATTER),
                 selectedTheme,
                 selectedAlpha,
-                selectedAccent
+                selectedAccent,
+                selectedShowUnit,
+                selectedFontScale,
+                selectedFontFamily
         );
     }
 
@@ -310,21 +414,27 @@ public class WidgetConfigActivity extends Activity {
         }
         previewCard.setBackground(bg);
 
-        previewTitle.setText(cfg.title);
+        previewTitle.setText(WidgetRenderer.applyFont(cfg.title, cfg));
         previewTitle.setTextColor(palette.titleColor);
 
         previewStatus.setText(result.statusLabel);
         previewStatus.setTextColor(palette.subTextColor);
 
-        previewDays.setText(result.valueText);
-        previewDays.setTextColor(palette.valueColor);
+        String effectiveUnit = cfg.showUnit ? result.unitText : "";
+        WidgetSizeCalculator.Metrics metrics = WidgetSizeCalculator.calculate(
+                220, 84, result.valueText, effectiveUnit, cfg.fontScalePercent);
 
-        if (result.unitText.isEmpty()) {
+        previewDays.setText(WidgetRenderer.applyFont(result.valueText, cfg));
+        previewDays.setTextColor(palette.valueColor);
+        previewDays.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(metrics.daysSp, 52f));
+
+        if (effectiveUnit.isEmpty()) {
             previewUnit.setVisibility(View.GONE);
         } else {
             previewUnit.setVisibility(View.VISIBLE);
-            previewUnit.setText(result.unitText);
+            previewUnit.setText(WidgetRenderer.applyFont(effectiveUnit, cfg));
             previewUnit.setTextColor(palette.subTextColor);
+            previewUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(metrics.unitSp, 20f));
         }
 
         previewDate.setText(result.dateText);
