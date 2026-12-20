@@ -1,0 +1,32 @@
+services:
+  sph-parser:
+    container_name: sph-parser
+    image: sph-parser:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${SPH_PORT:-8787}:8787"
+    environment:
+      SPH_HOST: "0.0.0.0"
+      SPH_PORT: "8787"
+      SPH_TOKEN: "${SPH_TOKEN:-}"
+      SPH_PUBLIC_BASE_URL: "${SPH_PUBLIC_BASE_URL:-}"
+      SPH_MEDIA_DIR: "/data/media"
+      SPH_COOKIE_FILE: "/config/yuanbao.cookie"
+      SPH_CMD: 'python3 /opt/sph-download/scripts/sph "{url}" --out "{out_dir}" --cookie-file "/config/yuanbao.cookie"'
+      SPH_META_CMD: 'python3 /opt/sph-download/scripts/sph "{url}" --out "{out_dir}" --meta-only'
+    volumes:
+      - "${SPH_HOST_MEDIA_DIR:-./media}:/data/media"
+      - "${SPH_HOST_COOKIE_DIR:-/home/ubuntu/.config/sph-download}:/config:ro"
+      - "${SPH_HOST_SPH_DOWNLOAD_DIR:-/opt/sph-download}:/opt/sph-download:ro"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $${SPH_TOKEN}\" http://127.0.0.1:8787/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
