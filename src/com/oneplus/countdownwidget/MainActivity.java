@@ -514,8 +514,12 @@ public class MainActivity extends Activity {
         );
         java.util.ArrayList<SharedItem> list = new java.util.ArrayList<>();
         list.add(item);
-        SharedItemStore.prepend(this, list);
+        int added = SharedItemStore.prependUniqueByUrl(this, list);
         refreshSharedList();
-        Toast.makeText(this, "已导入：" + SharedItemParser.getTypeLabel(parsed.type), Toast.LENGTH_SHORT).show();
+        if (added > 0) {
+            Toast.makeText(this, "已导入：" + SharedItemParser.getTypeLabel(parsed.type), Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "该链接已存在，未重复添加", Toast.LENGTH_SHORT).show();
+        }
     }
 }

@@ -67,6 +67,47 @@ public final class SharedItemStore {
         return items;
     }
 
+    public static synchronized int prependUniqueByUrl(Context context, List<SharedItem> newItems) {
+        if (newItems == null || newItems.isEmpty()) {
+            return 0;
+        }
+        List<SharedItem> existing = loadAll(context);
+        List<SharedItem> added = new ArrayList<>();
+        for (SharedItem candidate : newItems) {
+            boolean duplicate = false;
+            if (candidate.hasUrl()) {
+                for (SharedItem old : existing) {
+                    if (candidate.url.equals(old.url)) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate) {
+                    for (SharedItem justAdded : added) {
+                        if (candidate.url.equals(justAdded.url)) {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!duplicate) {
+                added.add(candidate);
+            }
+        }
+        if (added.isEmpty()) {
+            return 0;
+        }
+        List<SharedItem> merged = new ArrayList<>(added);
+        merged.addAll(existing);
+        while (merged.size() > MAX_ITEMS) {
+            SharedItem removed = merged.remove(merged.size() - 1);
+            deleteMediaFile(removed);
+        }
+        saveAll(context, merged);
+        return added.size();
+    }
+
     public static synchronized void prepend(Context context, List<SharedItem> newItems) {
         if (newItems == null || newItems.isEmpty()) {
             return;

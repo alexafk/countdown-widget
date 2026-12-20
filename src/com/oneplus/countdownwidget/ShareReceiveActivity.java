@@ -7,26 +7,40 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
-import android.webkit.MimeTypeMap;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
- * 系统分享接收入口：处理微信/其他应用通过 ACTION_SEND / ACTION_SEND_MULTIPLE 转发来的
- * 公众号链接、视频号链接、网页链接、文本、图片及视频，并自动保存到 App 私有目录。
+ * 系统/微信分享接收入口：
+ * - 接收微信转发的 聊天记录_*.zip（流式读取 聊天记录.txt，不解压图片/视频，仅提取公众号和视频号链接）
+ * - 接收直接分享或浏览器打开的公众号/视频号链接与文本
  */
 public class ShareReceiveActivity extends Activity {
 
-    private static final long MAX_MEDIA_BYTES = 200L * 1024L * 1024L;
+    private static final int MAX_TXT_BYTES = 2 * 1024 * 1024; // 单个 txt 上限 2MB
+
+    private static final class HandleResult {
+        final int addedCount;
+        final int foundWeChatCount;
+        final boolean fromZip;
+
+        HandleResult(int addedCount, int foundWeChatCount, boolean fromZip) {
+            this.addedCount = addedCount;
+            this.foundWeChatCount = foundWeChatCount;
+            this.fromZip = fromZip;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,7 +55,7 @@ public class ShareReceiveActivity extends Activity {
 
         ProgressBar pb = new ProgressBar(this);
         TextView tip = new TextView(this);
-        tip.setText("正在保存到 B倒计时…");
+        tip.setText("正在解析公众号与视频号链接…");
         tip.setTextSize(15f);
         tip.setTextColor(getColor(R.color.text_primary));
         tip.setPadding(0, Math.round(12 * getResources().getDisplayMetrics().density), 0, 0);
@@ -53,21 +67,26 @@ public class ShareReceiveActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final int savedCount = handleShareIntent(intent);
+                final HandleResult result = handleShareIntent(intent);
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (savedCount > 0) {
-                            Toast.makeText(ShareReceiveActivity.this,
-                                    "已保存 " + savedCount + " 条转发内容", Toast.LENGTH_SHORT).show();
-                            Intent main = new Intent(ShareReceiveActivity.this, MainActivity.class);
-                            main.putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_SHARED);
-                            main.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                            startActivity(main);
+                        String msg;
+                        if (result.addedCount > 0) {
+                            msg = "已提取并保存 " + result.addedCount + " 条公众号/视频号链接";
+                        } else if (result.foundWeChatCount > 0) {
+                            msg = "链接已存在，未重复添加";
+                        } else if (result.fromZip) {
+                            msg = "压缩包中未发现公众号或视频号链接（已忽略图片/视频）";
                         } else {
-                            Toast.makeText(ShareReceiveActivity.this,
-                                    "未识别到可保存的内容", Toast.LENGTH_SHORT).show();
+                            msg = "未发现公众号或视频号链接";
                         }
+                        Toast.makeText(ShareReceiveActivity.this, msg, Toast.LENGTH_LONG).show();
+
+                        Intent main = new Intent(ShareReceiveActivity.this, MainActivity.class);
+                        main.putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_SHARED);
+                        main.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        startActivity(main);
                         finish();
                     }
                 });
@@ -75,9 +94,9 @@ public class ShareReceiveActivity extends Activity {
         }).start();
     }
 
-    private int handleShareIntent(Intent intent) {
+    private HandleResult handleShareIntent(Intent intent) {
         if (intent == null || intent.getAction() == null) {
-            return 0;
+            return new HandleResult(0, 0, false);
         }
         String action = intent.getAction();
         String mimeType = intent.getType() == null ? "" : intent.getType().toLowerCase();
@@ -87,21 +106,30 @@ public class ShareReceiveActivity extends Activity {
 
         List<SharedItem> items = new ArrayList<>();
         long now = System.currentTimeMillis();
+        boolean fromZip = false;
 
         if (Intent.ACTION_VIEW.equals(action)) {
-            String dataUrl = intent.getDataString();
-            if (dataUrl != null && !dataUrl.trim().isEmpty()) {
-                items.add(createTextItem(subject, dataUrl, now));
+            Uri dataUri = intent.getData();
+            if (dataUri != null) {
+                String scheme = dataUri.getScheme() == null ? "" : dataUri.getScheme().toLowerCase();
+                if ("http".equals(scheme) || "https".equals(scheme)) {
+                    addIfWeChatLink(items, subject, dataUri.toString(), now);
+                } else {
+                    fromZip = true;
+                    extractWeChatLinksFromZipUri(dataUri, items, now);
+                }
             }
         } else if (Intent.ACTION_SEND.equals(action)) {
             Uri streamUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (streamUri != null) {
-                SharedItem mediaItem = saveMediaUri(streamUri, mimeType, subject, sharedText, now);
-                if (mediaItem != null) {
-                    items.add(mediaItem);
-                }
+            if (streamUri != null && isZipUri(streamUri, mimeType)) {
+                fromZip = true;
+                extractWeChatLinksFromZipUri(streamUri, items, now);
             } else if (!sharedText.trim().isEmpty() || (subject != null && !subject.trim().isEmpty())) {
-                items.add(createTextItem(subject, sharedText, now));
+                addIfWeChatLink(items, subject, sharedText, now);
+            } else if (streamUri != null) {
+                // 部分应用可能未标记 zip MIME，直接尝试按 zip 解析
+                fromZip = true;
+                extractWeChatLinksFromZipUri(streamUri, items, now);
             }
         } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
             ArrayList<Uri> uris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
@@ -111,100 +139,110 @@ public class ShareReceiveActivity extends Activity {
                     if (uri == null) {
                         continue;
                     }
-                    SharedItem mediaItem = saveMediaUri(uri, mimeType, subject, sharedText, now + i);
-                    if (mediaItem != null) {
-                        items.add(mediaItem);
+                    if (isZipUri(uri, mimeType)) {
+                        fromZip = true;
+                        extractWeChatLinksFromZipUri(uri, items, now + i * 10L);
                     }
                 }
             }
             if (items.isEmpty() && !sharedText.trim().isEmpty()) {
-                items.add(createTextItem(subject, sharedText, now));
+                addIfWeChatLink(items, subject, sharedText, now);
             }
         }
 
-        if (!items.isEmpty()) {
-            SharedItemStore.prepend(this, items);
-        }
-        return items.size();
+        int added = SharedItemStore.prependUniqueByUrl(this, items);
+        return new HandleResult(added, items.size(), fromZip);
     }
 
-    private SharedItem createTextItem(String subject, String rawText, long timestamp) {
+    private void addIfWeChatLink(List<SharedItem> out, String subject, String rawText, long timestamp) {
         SharedItemParser.ParsedText parsed = SharedItemParser.parseText(subject, rawText);
-        return new SharedItem(
-                UUID.randomUUID().toString(),
-                parsed.type,
-                parsed.title,
-                parsed.text,
-                parsed.url,
-                "",
-                timestamp
-        );
+        if (parsed.isWeChatLink() && !parsed.url.isEmpty()) {
+            out.add(new SharedItem(
+                    UUID.randomUUID().toString(),
+                    parsed.type,
+                    parsed.title,
+                    parsed.text,
+                    parsed.url,
+                    "",
+                    timestamp
+            ));
+        }
     }
 
-    private SharedItem saveMediaUri(Uri uri, String intentMime, String subject, String rawText, long timestamp) {
-        String resolvedMime = intentMime;
+    private boolean isZipUri(Uri uri, String intentMime) {
+        if (intentMime.contains("zip") || intentMime.contains("octet-stream")) {
+            return true;
+        }
+        String name = queryDisplayName(uri).toLowerCase();
+        if (name.endsWith(".zip")) {
+            return true;
+        }
+        String path = uri.getLastPathSegment();
+        if (path != null && path.toLowerCase().endsWith(".zip")) {
+            return true;
+        }
         try {
-            String queried = getContentResolver().getType(uri);
-            if (queried != null && !queried.isEmpty()) {
-                resolvedMime = queried.toLowerCase();
+            String resolvedMime = getContentResolver().getType(uri);
+            if (resolvedMime != null && resolvedMime.toLowerCase().contains("zip")) {
+                return true;
             }
         } catch (Exception ignored) {
         }
+        return false;
+    }
 
-        boolean isVideo = resolvedMime.startsWith("video/");
-        boolean isImage = resolvedMime.startsWith("image/");
-        String displayName = queryDisplayName(uri);
-        if (!isVideo && !isImage) {
-            String lowerName = displayName.toLowerCase();
-            if (lowerName.endsWith(".mp4") || lowerName.endsWith(".mov")
-                    || lowerName.endsWith(".mkv") || lowerName.endsWith(".webm")) {
-                isVideo = true;
-            } else {
-                isImage = true;
-            }
-        }
-
-        String ext = guessExtension(resolvedMime, displayName, isVideo);
-        File targetFile = new File(SharedItemStore.getMediaDir(this), UUID.randomUUID().toString() + ext);
-        long copiedBytes = 0L;
-
-        try (InputStream in = getContentResolver().openInputStream(uri);
-             FileOutputStream out = new FileOutputStream(targetFile)) {
+    /**
+     * 流式读取 zip 中所有 .txt 文件（如 聊天记录.txt），跳过图片和视频等附件以节省空间与时间。
+     */
+    private void extractWeChatLinksFromZipUri(Uri uri, List<SharedItem> out, long baseTimestamp) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) {
-                return null;
+                return;
             }
-            byte[] buf = new byte[16 * 1024];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                copiedBytes += n;
-                if (copiedBytes > MAX_MEDIA_BYTES) {
-                    out.close();
-                    targetFile.delete();
-                    return null;
+            try (ZipInputStream zis = new ZipInputStream(in)) {
+                ZipEntry entry;
+                long offset = 0L;
+                while ((entry = zis.getNextEntry()) != null) {
+                    String name = entry.getName() == null ? "" : entry.getName().toLowerCase();
+                    if (!entry.isDirectory() && name.endsWith(".txt")) {
+                        String text = readEntryText(zis);
+                        List<SharedItemParser.ParsedText> parsedList =
+                                SharedItemParser.parseWeChatChatLog(text);
+                        for (SharedItemParser.ParsedText p : parsedList) {
+                            out.add(new SharedItem(
+                                    UUID.randomUUID().toString(),
+                                    p.type,
+                                    p.title,
+                                    p.text,
+                                    p.url,
+                                    "",
+                                    baseTimestamp + offset++
+                            ));
+                        }
+                    }
+                    zis.closeEntry();
                 }
-                out.write(buf, 0, n);
             }
-            out.flush();
-        } catch (Exception e) {
-            if (targetFile.exists()) {
-                targetFile.delete();
-            }
-            return null;
+        } catch (Exception ignored) {
         }
+    }
 
-        String type = isVideo ? SharedItemParser.TYPE_VIDEO : SharedItemParser.TYPE_IMAGE;
-        String title = (subject != null && !subject.trim().isEmpty())
-                ? subject.trim()
-                : (!displayName.isEmpty() ? displayName : (isVideo ? "微信视频" : "微信图片"));
-        return new SharedItem(
-                UUID.randomUUID().toString(),
-                type,
-                title,
-                rawText == null ? "" : rawText.trim(),
-                "",
-                targetFile.getAbsolutePath(),
-                timestamp
-        );
+    private String readEntryText(ZipInputStream zis) {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        int total = 0;
+        try {
+            while ((n = zis.read(buf)) != -1) {
+                total += n;
+                if (total > MAX_TXT_BYTES) {
+                    break;
+                }
+                bos.write(buf, 0, n);
+            }
+        } catch (Exception ignored) {
+        }
+        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
     }
 
     private String queryDisplayName(Uri uri) {
@@ -220,24 +258,5 @@ public class ShareReceiveActivity extends Activity {
         } catch (Exception ignored) {
         }
         return "";
-    }
-
-    private String guessExtension(String mimeType, String displayName, boolean isVideo) {
-        if (displayName != null) {
-            int dot = displayName.lastIndexOf('.');
-            if (dot >= 0 && dot < displayName.length() - 1) {
-                String ext = displayName.substring(dot).toLowerCase();
-                if (ext.length() <= 6) {
-                    return ext;
-                }
-            }
-        }
-        if (mimeType != null && !mimeType.isEmpty()) {
-            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType);
-            if (ext != null && !ext.isEmpty()) {
-                return "." + ext;
-            }
-        }
-        return isVideo ? ".mp4" : ".jpg";
     }
 }

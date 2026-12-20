@@ -161,7 +161,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:lineSpacingExtra="3dp"
-                        android:text="注意：微信的“转发”仅限发给好友。如需存到 B倒计时：\n• 图片/视频：打开或长按 → 用其他应用打开 / 分享 → 选择 B倒计时\n• 公众号/视频号：点右上角“…” → 在浏览器/其他应用打开 → 选择 B倒计时，或直接“复制链接”后点下方按钮导入。"
+                        android:text="• 微信转发聊天记录 .zip → 用其他应用打开/分享到“B倒计时”，自动解析里面的“聊天记录.txt”，仅提取并保存公众号与视频号链接（自动忽略图片和视频，不占存储）。\n• 也可直接复制链接后点下方按钮一键导入。"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
 

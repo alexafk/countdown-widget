@@ -147,6 +147,26 @@ public class CountdownFormatterTest {
         assertEq(SharedItemParser.TYPE_TEXT, plainText.type, "plain text type");
         assertEq("", plainText.url, "plain text empty url");
 
+        // 基于真实微信转发 zip 内的 聊天记录.txt 格式测试（仅保留公众号与视频号，跳过图片/视频）
+        String realChatLog =
+                "·[视频号] 本色出演#阿卡贝拉纯人声 #纯人声 #搞笑 https://weixin.qq.com/sph/A6EGyBRsJh\n"
+                + "·[图片] 微信图片_202612201118_1.jpg\r\n"
+                + "·[视频] 微信视频_202612201119_1.mp4\n"
+                + "·[链接] 我嘞个天！花 331 积分、4 个小时，我和 AI 居然干出 3 集暗黑史诗 CG 过场动画！ "
+                + "https://mp.weixin.qq.com/s?chksm=90714ea1&mid=2247609896&sn=9be858b6\n"
+                + "·[链接] 普通网页 https://example.com/page\n";
+        java.util.List<SharedItemParser.ParsedText> extracted = SharedItemParser.parseWeChatChatLog(realChatLog);
+        assertEq(2, extracted.size(), "should only extract wechat video and article");
+        assertEq(SharedItemParser.TYPE_WECHAT_VIDEO, extracted.get(0).type, "first item video");
+        assertEq("本色出演#阿卡贝拉纯人声 #纯人声 #搞笑", extracted.get(0).title, "video title");
+        assertEq("https://weixin.qq.com/sph/A6EGyBRsJh", extracted.get(0).url, "video url");
+        assertEq(SharedItemParser.TYPE_WECHAT_ARTICLE, extracted.get(1).type, "second item article");
+        assertEq("https://mp.weixin.qq.com/s?chksm=90714ea1&mid=2247609896&sn=9be858b6", extracted.get(1).url, "article url");
+
+        // 只有图片的 zip 应返回空列表
+        String imageOnlyLog = "·[图片] 微信图片_202612201118_1.jpg\n";
+        assertEq(0, SharedItemParser.parseWeChatChatLog(imageOnlyLog).size(), "image only zip should skip");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 

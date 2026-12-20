@@ -1,10 +1,12 @@
 package com.oneplus.countdownwidget;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 纯 Java 分享内容识别与 URL/标题提取工具（不依赖 Android SDK，便于单元测试）。
+ * 纯 Java 分享内容识别与微信聊天记录 .zip 文本解析工具（不依赖 Android SDK，便于单元测试）。
  */
 public final class SharedItemParser {
 
@@ -29,9 +31,71 @@ public final class SharedItemParser {
             this.url = url;
             this.text = text;
         }
+
+        public boolean isWeChatLink() {
+            return TYPE_WECHAT_ARTICLE.equals(type) || TYPE_WECHAT_VIDEO.equals(type);
+        }
     }
 
     private SharedItemParser() {
+    }
+
+    /**
+     * 解析微信转发的聊天记录.txt 内容，逐行提取公众号链接和视频号链接（自动忽略图片、视频和普通文本）。
+     */
+    public static List<ParsedText> parseWeChatChatLog(String chatLogText) {
+        List<ParsedText> results = new ArrayList<>();
+        if (chatLogText == null || chatLogText.trim().isEmpty()) {
+            return results;
+        }
+        String[] lines = chatLogText.split("\\r?\\n");
+        for (String rawLine : lines) {
+            if (rawLine == null) {
+                continue;
+            }
+            String line = stripWeChatPrefix(rawLine.trim());
+            if (line.isEmpty()) {
+                continue;
+            }
+            // 明确跳过图片/视频/文件占位行
+            if (line.startsWith("[图片]") || line.startsWith("[视频]") || line.startsWith("[文件]")
+                    || line.startsWith("[语音]") || line.startsWith("[表情]")) {
+                continue;
+            }
+            String hintType = "";
+            if (line.startsWith("[视频号]")) {
+                hintType = TYPE_WECHAT_VIDEO;
+                line = line.substring("[视频号]".length()).trim();
+            } else if (line.startsWith("[链接]")) {
+                line = line.substring("[链接]".length()).trim();
+            } else if (line.startsWith("[公众号]")) {
+                hintType = TYPE_WECHAT_ARTICLE;
+                line = line.substring("[公众号]".length()).trim();
+            }
+
+            ParsedText parsed = parseText("", line);
+            if (!hintType.isEmpty() && !parsed.url.isEmpty() && TYPE_LINK.equals(parsed.type)) {
+                parsed = new ParsedText(hintType, parsed.title, parsed.url, parsed.text);
+            }
+            if (parsed.isWeChatLink() && !parsed.url.isEmpty()) {
+                results.add(parsed);
+            }
+        }
+        return results;
+    }
+
+    private static String stripWeChatPrefix(String s) {
+        String out = s;
+        // 去掉微信聊天记录每行开头的 "·"、"•"、"●"、BOM 等符号
+        while (!out.isEmpty()) {
+            char c = out.charAt(0);
+            if (c == '\uFEFF' || c == '·' || c == '•' || c == '●' || c == ' ' || c == '\t') {
+                out = out.substring(1);
+            } else {
+                break;
+            }
+        }
+        return out.trim();
     }
 
     /**
@@ -85,14 +149,14 @@ public final class SharedItemParser {
 
     private static String resolveTitle(String subject, String rawText, String url, String type) {
         if (!subject.isEmpty() && !subject.equals(url)) {
-            return truncate(subject, 80);
+            return truncate(subject, 100);
         }
         if (!rawText.isEmpty()) {
             String withoutUrl = url.isEmpty() ? rawText : rawText.replace(url, "").trim();
             // 清理多余空白和分隔符
             withoutUrl = withoutUrl.replaceAll("\\s+", " ").replaceAll("^[\\-—:|]+|[\\-—:|]+$", "").trim();
             if (!withoutUrl.isEmpty()) {
-                return truncate(withoutUrl, 80);
+                return truncate(withoutUrl, 100);
             }
         }
         if (TYPE_WECHAT_ARTICLE.equals(type)) {
@@ -102,7 +166,7 @@ public final class SharedItemParser {
             return "视频号内容";
         }
         if (TYPE_LINK.equals(type)) {
-            return truncate(url, 80);
+            return truncate(url, 100);
         }
         return "微信文本";
     }
