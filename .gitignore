@@ -1,0 +1,10 @@
+# 构建产物与临时文件
+build/
+*.apk
+*.ap_
+*.idsig
+*.keystore
+*.jks
+local.properties
+.DS_Store
+Thumbs.db

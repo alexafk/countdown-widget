@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">日历倒计时</string>
+    <string name="widget_name">日历倒计时 (2×1)</string>
+    <string name="widget_description">自定义目标日期，在桌面实时显示剩余或已过去天数。</string>
+</resources>
