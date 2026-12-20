@@ -86,29 +86,45 @@ echo "==> [6/7] 打包并对齐 APK (zipalign)"
 )
 "$ZIPALIGN" -f -p 4 "$APK_DIR/unsigned-unaligned.apk" "$APK_DIR/unsigned-aligned.apk"
 
-echo "==> [7/7] 生成调试签名并签署 APK (apksigner)"
-keytool -genkeypair \
-  -keystore "$KEYSTORE" \
-  -storepass android \
-  -keypass android \
-  -alias androiddebugkey \
-  -keyalg RSA \
-  -keysize 2048 \
-  -validity 10000 \
-  -dname "CN=Android Debug,O=Android,C=US" \
-  -noprompt >/dev/null 2>&1
+echo "==> [7/7] 签署 APK (apksigner)"
+if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" ]]; then
+  echo "使用固定签名证书 (GitHub Secrets)"
+  KEYSTORE="$BUILD_DIR/fixed-signing.p12"
+  printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE"
+  "$APKSIGNER" sign \
+    --ks "$KEYSTORE" \
+    --ks-type PKCS12 \
+    --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+    --key-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+    --ks-key-alias "$ANDROID_KEY_ALIAS" \
+    --out "$OUT_APK" \
+    "$APK_DIR/unsigned-aligned.apk"
+  rm -f "$KEYSTORE"
+else
+  echo "警告：未提供固定签名 Secret，回退至临时 debug.keystore"
+  keytool -genkeypair \
+    -keystore "$KEYSTORE" \
+    -storepass android \
+    -keypass android \
+    -alias androiddebugkey \
+    -keyalg RSA \
+    -keysize 2048 \
+    -validity 10000 \
+    -dname "CN=Android Debug,O=Android,C=US" \
+    -noprompt >/dev/null 2>&1
 
-"$APKSIGNER" sign \
-  --ks "$KEYSTORE" \
-  --ks-pass pass:android \
-  --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
-  --out "$OUT_APK" \
-  "$APK_DIR/unsigned-aligned.apk"
+  "$APKSIGNER" sign \
+    --ks "$KEYSTORE" \
+    --ks-pass pass:android \
+    --key-pass pass:android \
+    --ks-key-alias androiddebugkey \
+    --out "$OUT_APK" \
+    "$APK_DIR/unsigned-aligned.apk"
+fi
 
 echo "==> 校验 APK 元信息与签名"
 "$AAPT2" dump badging "$OUT_APK" | head -n 20
-"$APKSIGNER" verify --verbose "$OUT_APK" | head -n 15
+"$APKSIGNER" verify --verbose --print-certs "$OUT_APK" | head -n 20
 
 ls -lh "$OUT_APK"
 echo "构建完成: $OUT_APK"
