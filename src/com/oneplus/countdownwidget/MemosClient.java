@@ -16,7 +16,11 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 自建 Memos API 客户端（零第三方依赖，自动兼容 v0.22+ 新 API 与 v0.21 旧 API）。
+ * 自建 Memos API 客户端（零第三方依赖）。
+ * 自动兼容：
+ * - Memos 26.10+ 新路径（/api/auth/me、/api/memos、/api/attachments）
+ * - Memos v0.22~v0.25（/api/v1/memos、/api/v1/attachments、/api/v1/resources）
+ * - Memos v0.21 旧版（/api/v1/memo、/api/v1/resource/blob）
  */
 public final class MemosClient {
 
@@ -24,14 +28,20 @@ public final class MemosClient {
     private static final int READ_TIMEOUT_MS = 20_000;
 
     public static final class ResourceRef {
-        public final String name;     // v0.22+ e.g. "resources/xxx"
+        public final String name;        // e.g. "attachments/xxx" or "resources/xxx"
         public final String markdownUrl; // 写入 Markdown 的图片 URL
-        public final long id;         // v0.21 resourceId
+        public final long id;            // v0.21 resourceId
+        public final boolean isAttachment;
 
         public ResourceRef(String name, String markdownUrl, long id) {
+            this(name, markdownUrl, id, false);
+        }
+
+        public ResourceRef(String name, String markdownUrl, long id, boolean isAttachment) {
             this.name = name;
             this.markdownUrl = markdownUrl;
             this.id = id;
+            this.isAttachment = isAttachment;
         }
     }
 
@@ -57,26 +67,47 @@ public final class MemosClient {
         if (!config.isConfigured()) {
             throw new Exception("请先填写服务器地址和 Access Token");
         }
-        // 尝试 v0.22+ 的 /api/v1/auth/status 或 /api/v1/user/me
-        String[] endpoints = MemosConfig.API_V1.equals(config.apiMode)
-                ? new String[] { "/api/v1/user/me", "/api/v1/status" }
-                : new String[] { "/api/v1/auth/status", "/api/v1/user/me", "/api/v1/status" };
+        String[] endpoints;
+        if (MemosConfig.API_V1.equals(config.apiMode)) {
+            endpoints = new String[] {
+                    "/api/v1/user/me",
+                    "/api/v1/status"
+            };
+        } else {
+            endpoints = new String[] {
+                    "/api/auth/me",
+                    "/api/memos?pageSize=1",
+                    "/api/v1/auth/status",
+                    "/api/v1/memos?pageSize=1",
+                    "/api/v1/user/me",
+                    "/api/v1/status"
+            };
+        }
 
         Exception lastErr = null;
         for (String ep : endpoints) {
+            HttpResp resp;
             try {
-                HttpResp resp = sendRequest("GET", config.serverUrl + ep, config.accessToken, null, null);
-                if (resp.code >= 200 && resp.code < 300) {
-                    String apiHint = ep.contains("auth/status") ? "v0.22+ 接口正常" : "接口连接正常";
-                    return apiHint + " (HTTP " + resp.code + ")";
-                }
-                if (resp.code == 401 || resp.code == 403) {
-                    throw new Exception("Token 无效或无权限 (HTTP " + resp.code + ")");
-                }
-                lastErr = new Exception(ep + " 返回 HTTP " + resp.code);
+                resp = sendRequest("GET", config.serverUrl + ep, config.accessToken, null, null);
             } catch (Exception e) {
                 lastErr = e;
+                continue;
             }
+            if (resp.code >= 200 && resp.code < 300) {
+                String apiHint;
+                if (ep.startsWith("/api/auth") || ep.startsWith("/api/memos")) {
+                    apiHint = "新版 /api/ 接口正常";
+                } else if (ep.contains("auth/status") || ep.startsWith("/api/v1/memos")) {
+                    apiHint = "v0.22+ /api/v1/ 接口正常";
+                } else {
+                    apiHint = "接口连接正常";
+                }
+                return apiHint + " (HTTP " + resp.code + ")";
+            }
+            if (resp.code == 401 || resp.code == 403) {
+                throw new Exception("Token 无效或无权限 (HTTP " + resp.code + ")");
+            }
+            lastErr = new Exception(ep + " 返回 HTTP " + resp.code);
         }
         throw lastErr != null ? lastErr : new Exception("无法连接 Memos 服务器");
     }
@@ -89,7 +120,18 @@ public final class MemosClient {
         if (MemosConfig.API_V1.equals(config.apiMode)) {
             return uploadResourceV1(config, data, filename, mimeType);
         }
-        ResourceRef ref = uploadResourceV2(config, data, filename, mimeType);
+        // 1) Memos 26.10+ (/api/attachments)
+        ResourceRef ref = uploadResourceJson(config, "/api/attachments", data, filename, mimeType, true);
+        if (ref != null) {
+            return ref;
+        }
+        // 2) Memos v0.25 (/api/v1/attachments)
+        ref = uploadResourceJson(config, "/api/v1/attachments", data, filename, mimeType, true);
+        if (ref != null) {
+            return ref;
+        }
+        // 3) Memos v0.22~v0.24 (/api/v1/resources)
+        ref = uploadResourceJson(config, "/api/v1/resources", data, filename, mimeType, false);
         if (ref != null) {
             return ref;
         }
@@ -99,14 +141,14 @@ public final class MemosClient {
         return null;
     }
 
-    private static ResourceRef uploadResourceV2(MemosConfig config, byte[] data,
-                                                String filename, String mimeType) {
+    private static ResourceRef uploadResourceJson(MemosConfig config, String path, byte[] data,
+                                                  String filename, String mimeType, boolean isAttachment) {
         try {
             JSONObject body = new JSONObject();
             body.put("filename", filename);
             body.put("type", mimeType);
             body.put("content", Base64.encodeToString(data, Base64.NO_WRAP));
-            HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/resources",
+            HttpResp resp = sendRequest("POST", config.serverUrl + path,
                     config.accessToken, "application/json; charset=UTF-8",
                     body.toString().getBytes(StandardCharsets.UTF_8));
             if (resp.code < 200 || resp.code >= 300) {
@@ -118,7 +160,7 @@ public final class MemosClient {
             String url = !name.isEmpty()
                     ? config.serverUrl + "/file/" + name + "/" + respFilename
                     : "";
-            return new ResourceRef(name, url, 0L);
+            return new ResourceRef(name, url, 0L, isAttachment);
         } catch (Exception e) {
             return null;
         }
@@ -146,7 +188,7 @@ public final class MemosClient {
             long id = json.optLong("id", 0L);
             String name = json.optString("name", "");
             String url = id > 0 ? config.serverUrl + "/o/r/" + id : "";
-            return new ResourceRef(name, url, id);
+            return new ResourceRef(name, url, id, false);
         } catch (Exception e) {
             return null;
         }
@@ -163,37 +205,59 @@ public final class MemosClient {
         if (MemosConfig.API_V1.equals(config.apiMode)) {
             return createMemoV1(config, markdownContent, resources);
         }
-        CreateResult v2 = createMemoV2(config, markdownContent, resources);
+        // 1) Memos 26.10+ 新路径 (/api/memos)
+        CreateResult latest = createMemoModern(config, "/api/memos", markdownContent, resources);
+        if (latest.success) {
+            return latest;
+        }
+        if (!isFallbackCode(latest.message)) {
+            return latest;
+        }
+        // 2) Memos v0.22~v0.25 (/api/v1/memos)
+        CreateResult v2 = createMemoModern(config, "/api/v1/memos", markdownContent, resources);
         if (v2.success || MemosConfig.API_V2.equals(config.apiMode)) {
             return v2;
         }
-        // AUTO 模式下若新接口 404/405，自动尝试旧版 v0.21 接口
-        if (v2.message.contains("404") || v2.message.contains("405")) {
+        // 3) AUTO 模式下若新接口 404/405/410，自动回退旧版 v0.21 (/api/v1/memo)
+        if (isFallbackCode(v2.message)) {
             return createMemoV1(config, markdownContent, resources);
         }
         return v2;
     }
 
-    private static CreateResult createMemoV2(MemosConfig config, String markdownContent,
-                                             List<ResourceRef> resources) {
+    private static boolean isFallbackCode(String msg) {
+        return msg != null && (msg.contains("404") || msg.contains("405") || msg.contains("410"));
+    }
+
+    private static CreateResult createMemoModern(MemosConfig config, String path,
+                                                 String markdownContent, List<ResourceRef> resources) {
         try {
             JSONObject body = new JSONObject();
             body.put("content", markdownContent);
             body.put("visibility", config.visibility);
             if (resources != null && !resources.isEmpty()) {
+                JSONArray attArr = new JSONArray();
                 JSONArray resArr = new JSONArray();
                 for (ResourceRef r : resources) {
-                    if (r.name != null && !r.name.isEmpty()) {
-                        JSONObject ro = new JSONObject();
-                        ro.put("name", r.name);
+                    if (r.name == null || r.name.isEmpty()) {
+                        continue;
+                    }
+                    JSONObject ro = new JSONObject();
+                    ro.put("name", r.name);
+                    if (r.isAttachment || r.name.startsWith("attachments/")) {
+                        attArr.put(ro);
+                    } else {
                         resArr.put(ro);
                     }
+                }
+                if (attArr.length() > 0) {
+                    body.put("attachments", attArr);
                 }
                 if (resArr.length() > 0) {
                     body.put("resources", resArr);
                 }
             }
-            HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/memos",
+            HttpResp resp = sendRequest("POST", config.serverUrl + path,
                     config.accessToken, "application/json; charset=UTF-8",
                     body.toString().getBytes(StandardCharsets.UTF_8));
             if (resp.code >= 200 && resp.code < 300) {
