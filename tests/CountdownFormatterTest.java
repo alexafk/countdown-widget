@@ -1,7 +1,10 @@
+import com.oneplus.countdownwidget.AlarmFormatter;
 import com.oneplus.countdownwidget.CountdownFormatter;
 import com.oneplus.countdownwidget.WidgetSizeCalculator;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /**
  * 纯 Java 单元测试，校验倒计时、当天、已过去及闰年跨年等边界场景。
@@ -95,6 +98,32 @@ public class CountdownFormatterTest {
         WidgetSizeCalculator.Metrics scaleLarge = WidgetSizeCalculator.calculate(160, 72, "12", "天", 150);
         assertTrue(scaleSmall.daysSp < scaleDefault.daysSp, "70% scale should be smaller than 100%");
         assertTrue(scaleDefault.daysSp < scaleLarge.daysSp, "150% scale should be larger than 100%");
+
+        // 下一个闹钟时间格式化测试
+        ZoneId sh = ZoneId.of("Asia/Shanghai");
+        long now10 = LocalDateTime.of(2026, 12, 20, 10, 0, 0).atZone(sh).toInstant().toEpochMilli();
+
+        AlarmFormatter.Result noAlarm = AlarmFormatter.format(now10, -1L, sh);
+        assertEq(false, noAlarm.hasAlarm, "no alarm flag");
+        assertEq("无", noAlarm.displayText, "no alarm text");
+
+        long at12 = LocalDateTime.of(2026, 12, 20, 12, 0, 0).atZone(sh).toInstant().toEpochMilli();
+        AlarmFormatter.Result twoHours = AlarmFormatter.format(now10, at12, sh);
+        assertEq(true, twoHours.hasAlarm, "2h flag");
+        assertEq("2小时", twoHours.displayText, "10:00 -> 12:00 should be 2小时");
+        assertEq("今天 12:00", twoHours.timeLabel, "2h label");
+
+        long at1130 = LocalDateTime.of(2026, 12, 20, 11, 30, 0).atZone(sh).toInstant().toEpochMilli();
+        AlarmFormatter.Result oneAndHalf = AlarmFormatter.format(now10, at1130, sh);
+        assertEq("1时30分", oneAndHalf.displayText, "10:00 -> 11:30 should be 1时30分");
+
+        long at1045 = LocalDateTime.of(2026, 12, 20, 10, 45, 0).atZone(sh).toInstant().toEpochMilli();
+        AlarmFormatter.Result fortyFive = AlarmFormatter.format(now10, at1045, sh);
+        assertEq("45分钟", fortyFive.displayText, "10:00 -> 10:45 should be 45分钟");
+
+        long tomorrow0730 = LocalDateTime.of(2026, 12, 21, 7, 30, 0).atZone(sh).toInstant().toEpochMilli();
+        AlarmFormatter.Result nextDay = AlarmFormatter.format(now10, tomorrow0730, sh);
+        assertEq("明天 07:30", nextDay.timeLabel, "tomorrow label");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }

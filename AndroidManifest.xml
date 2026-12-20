@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="3"
-    android:versionName="1.2.0">
+    android:versionCode="4"
+    android:versionName="1.3.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -33,6 +33,17 @@
         <!-- 小工具配置页：在 Nova Launcher 添加或点击小工具时打开 -->
         <activity
             android:name=".WidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/AppTheme"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- 下一个闹钟小工具配置页 -->
+        <activity
+            android:name=".AlarmWidgetConfigActivity"
             android:exported="true"
             android:theme="@style/AppTheme"
             android:windowSoftInputMode="adjustResize">
@@ -78,12 +89,39 @@
                 android:resource="@xml/appwidget_info_2x2" />
         </receiver>
 
-        <!-- 跨午夜、时间/时区变化、重启及覆盖安装刷新广播接收器 -->
+        <!-- 下一个闹钟小工具 Provider（1×1 / 2×1 预设，拖到桌面后均可自由缩放） -->
+        <receiver
+            android:name=".AlarmWidgetProvider1x1"
+            android:exported="true"
+            android:label="@string/alarm_widget_name_1x1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_alarm_1x1" />
+        </receiver>
+
+        <receiver
+            android:name=".AlarmWidgetProvider"
+            android:exported="true"
+            android:label="@string/alarm_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_alarm" />
+        </receiver>
+
+        <!-- 跨午夜、闹钟变化、时间/时区变化、重启及覆盖安装刷新广播接收器 -->
         <receiver
             android:name=".RefreshReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.oneplus.countdownwidget.ACTION_MIDNIGHT_REFRESH" />
+                <action android:name="com.oneplus.countdownwidget.ACTION_ALARM_REFRESH" />
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
