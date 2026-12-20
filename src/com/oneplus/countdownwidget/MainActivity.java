@@ -26,6 +26,7 @@ import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * 应用主界面：管理已放置的桌面小工具，并展示从微信转发/分享收到的公众号链接、视频号链接、图片与视频。
@@ -88,6 +89,12 @@ public class MainActivity extends Activity {
                 SharedItemStore.clearAll(MainActivity.this);
                 refreshSharedList();
                 Toast.makeText(MainActivity.this, "已清空收藏记录", Toast.LENGTH_SHORT).show();
+            }
+        });
+        findViewById(R.id.btn_import_clipboard).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                importFromClipboard();
             }
         });
 
@@ -476,5 +483,39 @@ public class MainActivity extends Activity {
             cm.setPrimaryClip(ClipData.newPlainText("B倒计时", value));
             Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void importFromClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip()) {
+            Toast.makeText(this, "剪贴板为空，请先在微信复制链接或文字", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipData clip = cm.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) {
+            Toast.makeText(this, "剪贴板为空", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CharSequence cs = clip.getItemAt(0).coerceToText(this);
+        String text = cs == null ? "" : cs.toString().trim();
+        if (text.isEmpty()) {
+            Toast.makeText(this, "剪贴板中没有可用文本", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        SharedItemParser.ParsedText parsed = SharedItemParser.parseText("", text);
+        SharedItem item = new SharedItem(
+                UUID.randomUUID().toString(),
+                parsed.type,
+                parsed.title,
+                parsed.text,
+                parsed.url,
+                "",
+                System.currentTimeMillis()
+        );
+        java.util.ArrayList<SharedItem> list = new java.util.ArrayList<>();
+        list.add(item);
+        SharedItemStore.prepend(this, list);
+        refreshSharedList();
+        Toast.makeText(this, "已导入：" + SharedItemParser.getTypeLabel(parsed.type), Toast.LENGTH_SHORT).show();
     }
 }

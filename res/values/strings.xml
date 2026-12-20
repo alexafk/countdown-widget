@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">B倒计时</string>
-    <string name="widget_name">日历倒计时 (2×1)</string>
-    <string name="widget_name_1x1">日历倒计时 (1×1)</string>
-    <string name="widget_name_2x2">日历倒计时 (2×2)</string>
+    <string name="widget_name">B倒计时 (2×1)</string>
+    <string name="widget_name_1x1">B倒计时 (1×1)</string>
+    <string name="widget_name_2x2">B倒计时 (2×2)</string>
     <string name="widget_description">自定义目标日期，在桌面实时显示剩余或已过去天数，支持自由缩放。</string>
     <string name="alarm_widget_name">下一个闹钟 (2×1)</string>
     <string name="alarm_widget_name_1x1">下一个闹钟 (1×1)</string>

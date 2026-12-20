@@ -88,7 +88,12 @@ public class ShareReceiveActivity extends Activity {
         List<SharedItem> items = new ArrayList<>();
         long now = System.currentTimeMillis();
 
-        if (Intent.ACTION_SEND.equals(action)) {
+        if (Intent.ACTION_VIEW.equals(action)) {
+            String dataUrl = intent.getDataString();
+            if (dataUrl != null && !dataUrl.trim().isEmpty()) {
+                items.add(createTextItem(subject, dataUrl, now));
+            }
+        } else if (Intent.ACTION_SEND.equals(action)) {
             Uri streamUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (streamUri != null) {
                 SharedItem mediaItem = saveMediaUri(streamUri, mimeType, subject, sharedText, now);
