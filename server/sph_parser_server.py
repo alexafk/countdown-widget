@@ -165,16 +165,16 @@ def run_external_cmd(url: str, base_url: str) -> dict:
     if existing_mp4:
         rel_mp4 = existing_mp4[0].relative_to(MEDIA_DIR).as_posix()
         result["videoUrl"] = f"{base_url}/media/{rel_mp4}"
-    else:
-        # 若有本地保存的封面图文件也可托管
-        covers = sorted(
-            [p for p in job_dir.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")],
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        if covers and not result["coverUrl"]:
-            rel_cov = covers[0].relative_to(MEDIA_DIR).as_posix()
-            result["coverUrl"] = f"{base_url}/media/{rel_cov}"
+
+    # 若有本地保存的封面图文件也可托管（即使已存在 video.mp4 也要补充 coverUrl）
+    covers = sorted(
+        [p for p in job_dir.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if covers and not result["coverUrl"]:
+        rel_cov = covers[0].relative_to(MEDIA_DIR).as_posix()
+        result["coverUrl"] = f"{base_url}/media/{rel_cov}"
 
     # 若外部命令仍缺少标题或封面，补充抓一次公开页元数据
     if not result["title"] or not result["coverUrl"]:
@@ -187,7 +187,7 @@ def run_external_cmd(url: str, base_url: str) -> dict:
         except Exception:
             pass
 
-    if not result["title"] and result["description"]:
+    if (not result["title"] or result["title"] == "视频号") and result["description"]:
         first_line = result["description"].splitlines()[0].strip()
         result["title"] = first_line[:80]
 
@@ -250,9 +250,35 @@ class SphHandler(BaseHTTPRequestHandler):
 
         self._send_json(404, {"error": "not found"})
 
+    def do_HEAD(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/health":
+            if not self._check_auth():
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        if path.startswith("/media/"):
+            rel = unquote(path[len("/media/") :]).lstrip("/")
+            target = (MEDIA_DIR / rel).resolve()
+            if not str(target).startswith(str(MEDIA_DIR)) or not target.is_file():
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self._serve_file_with_range(target, send_body=False)
+            return
+
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        if path != "/parse":
+        if path not in ("/parse", "/"):
             self._send_json(404, {"error": "not found"})
             return
         if not self._check_auth():
@@ -290,7 +316,7 @@ class SphHandler(BaseHTTPRequestHandler):
             return "image/webp"
         return "video/mp4"
 
-    def _serve_file_with_range(self, file_path: Path):
+    def _serve_file_with_range(self, file_path: Path, send_body: bool = True):
         file_size = file_path.stat().st_size
         range_header = self.headers.get("Range", "")
         start = 0
@@ -318,6 +344,9 @@ class SphHandler(BaseHTTPRequestHandler):
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         self.end_headers()
+
+        if not send_body:
+            return
 
         with file_path.open("rb") as f:
             f.seek(start)
