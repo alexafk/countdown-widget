@@ -253,6 +253,14 @@ public class CountdownFormatterTest {
         assertEq(sampleCn, SharedItemParser.decodeTextBytes(utf8Bytes), "decode utf8");
         assertEq(sampleCn, SharedItemParser.decodeTextBytes(gbkBytes), "decode gbk");
 
+        // 微信 http:// 链接自动规范化为 https:// 测试
+        assertEq("https://mp.weixin.qq.com/s?mid=123",
+                SharedItemParser.extractFirstUrl("文章 http://mp.weixin.qq.com/s?mid=123"),
+                "normalize mp http to https");
+        assertEq("https://weixin.qq.com/sph/ABC",
+                SharedItemParser.extractFirstUrl("视频 http://weixin.qq.com/sph/ABC"),
+                "normalize sph http to https");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 

@@ -201,9 +201,26 @@ public final class SharedItemParser {
             while (found.endsWith(")") || found.endsWith("]") || found.endsWith("。") || found.endsWith("，")) {
                 found = found.substring(0, found.length() - 1);
             }
-            return found;
+            return normalizeWeChatUrl(found);
         }
         return "";
+    }
+
+    /**
+     * 将微信生态 http:// 链接统一规范化为 https://，避免收藏列表及 Memos 原文链接仍为 http。
+     */
+    public static String normalizeWeChatUrl(String rawUrl) {
+        if (rawUrl == null) {
+            return "";
+        }
+        String u = rawUrl.trim();
+        String lower = u.toLowerCase();
+        if (lower.startsWith("http://mp.weixin.qq.com/")
+                || lower.startsWith("http://weixin.qq.com/")
+                || lower.startsWith("http://channels.weixin.qq.com/")) {
+            return "https://" + u.substring("http://".length());
+        }
+        return u;
     }
 
     private static String classify(String url, String combinedText) {

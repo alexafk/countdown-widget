@@ -21,6 +21,7 @@ import java.util.UUID;
  * - Memos 26.10+ 新路径（/api/auth/me、/api/memos、/api/attachments）
  * - Memos v0.22~v0.25（/api/v1/memos、/api/v1/attachments、/api/v1/resources）
  * - Memos v0.21 旧版（/api/v1/memo、/api/v1/resource/blob）
+ * 内置 HTTP 429 限流识别与退避重试，避免回退探测放大请求量。
  */
 public final class MemosClient {
 
@@ -42,6 +43,18 @@ public final class MemosClient {
             this.markdownUrl = markdownUrl;
             this.id = id;
             this.isAttachment = isAttachment;
+        }
+    }
+
+    public static final class UploadResult {
+        public final ResourceRef ref;
+        public final boolean rateLimited;
+        public final int httpCode;
+
+        public UploadResult(ResourceRef ref, boolean rateLimited, int httpCode) {
+            this.ref = ref;
+            this.rateLimited = rateLimited;
+            this.httpCode = httpCode;
         }
     }
 
@@ -113,46 +126,64 @@ public final class MemosClient {
     }
 
     /**
-     * 上传图片资源到 Memos 服务器（避免公众号 mmbiz.qpic.cn 防盗链裂图）。
+     * 兼容旧签名的上传方法。
      */
     public static ResourceRef uploadResource(MemosConfig config, byte[] data,
                                              String filename, String mimeType) {
+        return uploadResourceDetailed(config, data, filename, mimeType).ref;
+    }
+
+    /**
+     * 上传图片资源到 Memos 服务器（含 HTTP 429 识别与防放大保护，仅在 404/405/410 时回退旧版端点）。
+     */
+    public static UploadResult uploadResourceDetailed(MemosConfig config, byte[] data,
+                                                      String filename, String mimeType) {
         if (MemosConfig.API_V1.equals(config.apiMode)) {
             return uploadResourceV1(config, data, filename, mimeType);
         }
         // 1) Memos 26.10+ (/api/attachments)
-        ResourceRef ref = uploadResourceJson(config, "/api/attachments", data, filename, mimeType, true);
-        if (ref != null) {
-            return ref;
+        UploadResult r = uploadResourceJsonWithCode(config, "/api/attachments", data, filename, mimeType, true);
+        if (r.ref != null || !isVersionFallbackCode(r.httpCode)) {
+            return r;
         }
         // 2) Memos v0.25 (/api/v1/attachments)
-        ref = uploadResourceJson(config, "/api/v1/attachments", data, filename, mimeType, true);
-        if (ref != null) {
-            return ref;
+        r = uploadResourceJsonWithCode(config, "/api/v1/attachments", data, filename, mimeType, true);
+        if (r.ref != null || !isVersionFallbackCode(r.httpCode)) {
+            return r;
         }
         // 3) Memos v0.22~v0.24 (/api/v1/resources)
-        ref = uploadResourceJson(config, "/api/v1/resources", data, filename, mimeType, false);
-        if (ref != null) {
-            return ref;
+        r = uploadResourceJsonWithCode(config, "/api/v1/resources", data, filename, mimeType, false);
+        if (r.ref != null || !isVersionFallbackCode(r.httpCode)) {
+            return r;
         }
         if (MemosConfig.API_AUTO.equals(config.apiMode)) {
             return uploadResourceV1(config, data, filename, mimeType);
         }
-        return null;
+        return r;
     }
 
-    private static ResourceRef uploadResourceJson(MemosConfig config, String path, byte[] data,
-                                                  String filename, String mimeType, boolean isAttachment) {
+    private static UploadResult uploadResourceJsonWithCode(MemosConfig config, String path, byte[] data,
+                                                           String filename, String mimeType, boolean isAttachment) {
         try {
             JSONObject body = new JSONObject();
             body.put("filename", filename);
             body.put("type", mimeType);
             body.put("content", Base64.encodeToString(data, Base64.NO_WRAP));
+            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+
             HttpResp resp = sendRequest("POST", config.serverUrl + path,
-                    config.accessToken, "application/json; charset=UTF-8",
-                    body.toString().getBytes(StandardCharsets.UTF_8));
+                    config.accessToken, "application/json; charset=UTF-8", payload);
+            if (resp.code == 429) {
+                long waitMs = resp.retryAfterSeconds > 0 ? resp.retryAfterSeconds * 1000L : 2500L;
+                sleepQuietly(waitMs);
+                resp = sendRequest("POST", config.serverUrl + path,
+                        config.accessToken, "application/json; charset=UTF-8", payload);
+                if (resp.code == 429) {
+                    return new UploadResult(null, true, 429);
+                }
+            }
             if (resp.code < 200 || resp.code >= 300) {
-                return null;
+                return new UploadResult(null, resp.code == 429, resp.code);
             }
             JSONObject json = new JSONObject(resp.body);
             String name = json.optString("name", "");
@@ -162,14 +193,14 @@ public final class MemosClient {
             String url = !name.isEmpty()
                     ? "/file/" + name + "/" + respFilename
                     : "";
-            return new ResourceRef(name, url, 0L, isAttachment);
+            return new UploadResult(new ResourceRef(name, url, 0L, isAttachment), false, resp.code);
         } catch (Exception e) {
-            return null;
+            return new UploadResult(null, false, 0);
         }
     }
 
-    private static ResourceRef uploadResourceV1(MemosConfig config, byte[] data,
-                                                String filename, String mimeType) {
+    private static UploadResult uploadResourceV1(MemosConfig config, byte[] data,
+                                                 String filename, String mimeType) {
         String boundary = "----BCountdown" + UUID.randomUUID().toString().replace("-", "");
         try {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -183,16 +214,19 @@ public final class MemosClient {
 
             HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/resource/blob",
                     config.accessToken, "multipart/form-data; boundary=" + boundary, bos.toByteArray());
+            if (resp.code == 429) {
+                return new UploadResult(null, true, 429);
+            }
             if (resp.code < 200 || resp.code >= 300) {
-                return null;
+                return new UploadResult(null, false, resp.code);
             }
             JSONObject json = new JSONObject(resp.body);
             long id = json.optLong("id", 0L);
             String name = json.optString("name", "");
             String url = id > 0 ? "/o/r/" + id : "";
-            return new ResourceRef(name, url, id, false);
+            return new UploadResult(new ResourceRef(name, url, id, false), false, resp.code);
         } catch (Exception e) {
-            return null;
+            return new UploadResult(null, false, 0);
         }
     }
 
@@ -227,8 +261,12 @@ public final class MemosClient {
         return v2;
     }
 
+    private static boolean isVersionFallbackCode(int code) {
+        return code == 404 || code == 405 || code == 410;
+    }
+
     private static boolean isFallbackCode(String msg) {
-        return msg != null && (msg.contains("404") || msg.contains("405") || msg.contains("410"));
+        return msg != null && (msg.contains("HTTP 404") || msg.contains("HTTP 405") || msg.contains("HTTP 410"));
     }
 
     private static CreateResult createMemoModern(MemosConfig config, String path,
@@ -262,9 +300,8 @@ public final class MemosClient {
                     hasRefs = true;
                 }
             }
-            HttpResp resp = sendRequest("POST", config.serverUrl + path,
-                    config.accessToken, "application/json; charset=UTF-8",
-                    body.toString().getBytes(StandardCharsets.UTF_8));
+            HttpResp resp = sendPostWith429Retry(config.serverUrl + path, config.accessToken,
+                    "application/json; charset=UTF-8", body.toString().getBytes(StandardCharsets.UTF_8));
             if (resp.code >= 200 && resp.code < 300) {
                 return buildSuccessResult(resp.body, "已发送到 Memos");
             }
@@ -275,9 +312,8 @@ public final class MemosClient {
                 JSONObject retryBody = new JSONObject();
                 retryBody.put("content", markdownContent);
                 retryBody.put("visibility", config.visibility);
-                HttpResp retryResp = sendRequest("POST", config.serverUrl + path,
-                        config.accessToken, "application/json; charset=UTF-8",
-                        retryBody.toString().getBytes(StandardCharsets.UTF_8));
+                HttpResp retryResp = sendPostWith429Retry(config.serverUrl + path, config.accessToken,
+                        "application/json; charset=UTF-8", retryBody.toString().getBytes(StandardCharsets.UTF_8));
                 if (retryResp.code >= 200 && retryResp.code < 300) {
                     return buildSuccessResult(retryResp.body, "已发送到 Memos");
                 }
@@ -291,9 +327,8 @@ public final class MemosClient {
                 JSONObject truncBody = new JSONObject();
                 truncBody.put("content", truncated);
                 truncBody.put("visibility", config.visibility);
-                HttpResp truncResp = sendRequest("POST", config.serverUrl + path,
-                        config.accessToken, "application/json; charset=UTF-8",
-                        truncBody.toString().getBytes(StandardCharsets.UTF_8));
+                HttpResp truncResp = sendPostWith429Retry(config.serverUrl + path, config.accessToken,
+                        "application/json; charset=UTF-8", truncBody.toString().getBytes(StandardCharsets.UTF_8));
                 if (truncResp.code >= 200 && truncResp.code < 300) {
                     return buildSuccessResult(truncResp.body, "已发送（正文过长已截断）");
                 }
@@ -304,6 +339,48 @@ public final class MemosClient {
         } catch (Exception e) {
             return new CreateResult(false, "", "发送失败: " + e.getMessage());
         }
+    }
+
+    private static CreateResult createMemoV1(MemosConfig config, String markdownContent,
+                                             List<ResourceRef> resources) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("content", markdownContent);
+            body.put("visibility", config.visibility);
+            if (resources != null && !resources.isEmpty()) {
+                JSONArray ids = new JSONArray();
+                for (ResourceRef r : resources) {
+                    if (r.id > 0) {
+                        ids.put(r.id);
+                    }
+                }
+                if (ids.length() > 0) {
+                    body.put("resourceIdList", ids);
+                }
+            }
+            HttpResp resp = sendPostWith429Retry(config.serverUrl + "/api/v1/memo", config.accessToken,
+                    "application/json; charset=UTF-8", body.toString().getBytes(StandardCharsets.UTF_8));
+            if (resp.code >= 200 && resp.code < 300) {
+                return buildSuccessResult(resp.body, "已发送到 Memos (v0.21)");
+            }
+            return new CreateResult(false, "", formatHttpError(resp.code, resp.body));
+        } catch (Exception e) {
+            return new CreateResult(false, "", "发送失败: " + e.getMessage());
+        }
+    }
+
+    private static HttpResp sendPostWith429Retry(String urlStr, String token,
+                                                 String contentType, byte[] payload) throws Exception {
+        long[] backoffsMs = new long[] { 2000L, 5000L, 10000L };
+        HttpResp resp = sendRequest("POST", urlStr, token, contentType, payload);
+        for (int attempt = 0; attempt < backoffsMs.length && resp.code == 429; attempt++) {
+            long waitMs = resp.retryAfterSeconds > 0
+                    ? resp.retryAfterSeconds * 1000L
+                    : backoffsMs[attempt];
+            sleepQuietly(waitMs);
+            resp = sendRequest("POST", urlStr, token, contentType, payload);
+        }
+        return resp;
     }
 
     private static CreateResult buildSuccessResult(String respBody, String message) {
@@ -324,51 +401,30 @@ public final class MemosClient {
                 detail = trimmed.length() > 140 ? trimmed.substring(0, 140) + "…" : trimmed;
             }
         }
+        if (code == 429) {
+            String prefix = "HTTP 429 (触发 Memos 配额/限流，可在设置中关闭图片转存或稍后重试)";
+            return detail.isEmpty() ? prefix : (prefix + ": " + detail);
+        }
         return detail.isEmpty() ? ("Memos 返回 HTTP " + code) : ("HTTP " + code + ": " + detail);
     }
 
-    private static CreateResult createMemoV1(MemosConfig config, String markdownContent,
-                                             List<ResourceRef> resources) {
+    private static void sleepQuietly(long ms) {
         try {
-            JSONObject body = new JSONObject();
-            body.put("content", markdownContent);
-            body.put("visibility", config.visibility);
-            if (resources != null && !resources.isEmpty()) {
-                JSONArray ids = new JSONArray();
-                for (ResourceRef r : resources) {
-                    if (r.id > 0) {
-                        ids.put(r.id);
-                    }
-                }
-                if (ids.length() > 0) {
-                    body.put("resourceIdList", ids);
-                }
-            }
-            HttpResp resp = sendRequest("POST", config.serverUrl + "/api/v1/memo",
-                    config.accessToken, "application/json; charset=UTF-8",
-                    body.toString().getBytes(StandardCharsets.UTF_8));
-            if (resp.code >= 200 && resp.code < 300) {
-                String memoId = "";
-                try {
-                    JSONObject obj = new JSONObject(resp.body);
-                    memoId = String.valueOf(obj.opt("id"));
-                } catch (Exception ignored) {
-                }
-                return new CreateResult(true, memoId, "已发送到 Memos (v0.21)");
-            }
-            return new CreateResult(false, "", "Memos 返回 HTTP " + resp.code);
-        } catch (Exception e) {
-            return new CreateResult(false, "", "发送失败: " + e.getMessage());
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
         }
     }
 
     private static final class HttpResp {
         final int code;
         final String body;
+        final int retryAfterSeconds;
 
-        HttpResp(int code, String body) {
+        HttpResp(int code, String body, int retryAfterSeconds) {
             this.code = code;
             this.body = body;
+            this.retryAfterSeconds = retryAfterSeconds;
         }
     }
 
@@ -398,6 +454,7 @@ public final class MemosClient {
                 }
             }
             int code = conn.getResponseCode();
+            int retryAfter = parseRetryAfter(conn.getHeaderField("Retry-After"));
             InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
             String body = "";
             if (is != null) {
@@ -410,9 +467,24 @@ public final class MemosClient {
                     body = new String(bos.toByteArray(), StandardCharsets.UTF_8);
                 }
             }
-            return new HttpResp(code, body);
+            return new HttpResp(code, body, retryAfter);
         } finally {
             conn.disconnect();
+        }
+    }
+
+    private static int parseRetryAfter(String header) {
+        if (header == null || header.trim().isEmpty()) {
+            return 0;
+        }
+        try {
+            int val = Integer.parseInt(header.trim());
+            if (val < 1) {
+                return 0;
+            }
+            return Math.min(val, 15);
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 }

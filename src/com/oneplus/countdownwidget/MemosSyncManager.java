@@ -49,8 +49,10 @@ public final class MemosSyncManager {
             return new MemosClient.CreateResult(false, "", "该条目不包含链接");
         }
 
+        final String targetUrl = SharedItemParser.normalizeWeChatUrl(item.url);
         String tagLine = buildTagLine(config.tags, item.type);
         final List<MemosClient.ResourceRef> uploadedResources = new ArrayList<>();
+        final boolean[] imageRateLimited = new boolean[] { false };
 
         String title = item.title;
         String author = SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type) ? "微信视频号" : "微信公众号";
@@ -60,8 +62,8 @@ public final class MemosSyncManager {
 
         if (SharedItemParser.TYPE_WECHAT_ARTICLE.equals(item.type)) {
             try {
-                String html = WeChatArticleFetcher.fetchHtml(item.url);
-                WeChatHtmlToMarkdown.Article article = WeChatHtmlToMarkdown.extractArticle(html, item.url);
+                String html = WeChatArticleFetcher.fetchHtml(targetUrl);
+                WeChatHtmlToMarkdown.Article article = WeChatHtmlToMarkdown.extractArticle(html, targetUrl);
                 if (!article.title.isEmpty()) {
                     title = article.title;
                 }
@@ -79,11 +81,18 @@ public final class MemosSyncManager {
                             new WeChatHtmlToMarkdown.ImageResolver() {
                                 @Override
                                 public String resolve(String originalUrl) {
-                                    if (!config.uploadImages) {
+                                    if (!config.uploadImages || imageRateLimited[0]) {
                                         return originalUrl;
                                     }
                                     if (imgCounter[0] >= MAX_IMAGES_PER_ARTICLE) {
                                         return originalUrl;
+                                    }
+                                    if (imgCounter[0] > 0) {
+                                        try {
+                                            Thread.sleep(350L);
+                                        } catch (InterruptedException ignored) {
+                                            Thread.currentThread().interrupt();
+                                        }
                                     }
                                     imgCounter[0]++;
                                     WeChatArticleFetcher.ImageData img =
@@ -91,11 +100,17 @@ public final class MemosSyncManager {
                                     if (img == null) {
                                         return originalUrl;
                                     }
-                                    MemosClient.ResourceRef ref = MemosClient.uploadResource(
+                                    MemosClient.UploadResult upRes = MemosClient.uploadResourceDetailed(
                                             config, img.bytes, img.filename, img.mimeType);
-                                    if (ref != null && ref.markdownUrl != null && !ref.markdownUrl.isEmpty()) {
-                                        uploadedResources.add(ref);
-                                        return ref.markdownUrl;
+                                    if (upRes.rateLimited) {
+                                        // 触发限流后立即熔断后续图片上传，保留原图链接并让窗口冷却后发正文
+                                        imageRateLimited[0] = true;
+                                        return originalUrl;
+                                    }
+                                    if (upRes.ref != null && upRes.ref.markdownUrl != null
+                                            && !upRes.ref.markdownUrl.isEmpty()) {
+                                        uploadedResources.add(upRes.ref);
+                                        return upRes.ref.markdownUrl;
                                     }
                                     return originalUrl;
                                 }
@@ -140,12 +155,26 @@ public final class MemosSyncManager {
             bodyMarkdown = extraNote + "\n\n" + bodyMarkdown;
         }
 
+        if (imageRateLimited[0]) {
+            try {
+                Thread.sleep(3000L);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
         String markdown = WeChatHtmlToMarkdown.composeMemoMarkdown(
-                title, author, publishTime, item.url, bodyMarkdown, tagLine);
+                title, author, publishTime, targetUrl, bodyMarkdown, tagLine);
         MemosClient.CreateResult result = MemosClient.createMemo(config, markdown, uploadedResources);
-        if (result.success && !uploadedResources.isEmpty()) {
-            return new MemosClient.CreateResult(true, result.memoName,
-                    "已发送（含 " + uploadedResources.size() + " 张图片）");
+        if (result.success) {
+            if (imageRateLimited[0]) {
+                return new MemosClient.CreateResult(true, result.memoName,
+                        "已发送（转存 " + uploadedResources.size() + " 张图，其余触发限流保留原链）");
+            }
+            if (!uploadedResources.isEmpty()) {
+                return new MemosClient.CreateResult(true, result.memoName,
+                        "已发送（含 " + uploadedResources.size() + " 张图片）");
+            }
         }
         return result;
     }
