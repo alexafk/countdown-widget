@@ -12,10 +12,7 @@ public class AlarmWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        for (int widgetId : appWidgetIds) {
-            AlarmWidgetRenderer.updateWidget(context, appWidgetManager, widgetId);
-        }
-        AlarmWidgetRenderer.updateAllWidgets(context);
+        AlarmWidgetRenderer.updateAllWidgets(context, false);
     }
 
     @Override

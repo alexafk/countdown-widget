@@ -15,12 +15,27 @@ public class RefreshReceiver extends BroadcastReceiver {
             return;
         }
         String action = intent.getAction();
-        if (RefreshScheduler.ACTION_ALARM_REFRESH.equals(action)
-                || "android.app.action.NEXT_ALARM_CLOCK_CHANGED".equals(action)) {
-            AlarmWidgetRenderer.updateAllWidgets(context);
+        if (RefreshScheduler.ACTION_ALARM_REFRESH.equals(action)) {
+            // 熄屏时不重绘，只重新挂起非唤醒 RTC 闹钟等待亮屏后补发刷新
+            if (!AlarmWidgetRenderer.isScreenInteractive(context)) {
+                if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0
+                        && AlarmWidgetRenderer.getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
+                    AlarmWidgetRenderer.scheduleNextMinuteTick(context);
+                } else {
+                    AlarmWidgetRenderer.cancelTick(context);
+                }
+                return;
+            }
+            AlarmWidgetRenderer.updateAllWidgets(context, true);
             return;
         }
-        WidgetRenderer.updateAllWidgets(context);
-        AlarmWidgetRenderer.updateAllWidgets(context);
+        if ("android.app.action.NEXT_ALARM_CLOCK_CHANGED".equals(action)) {
+            AlarmWidgetRenderer.updateAllWidgets(context, true);
+            return;
+        }
+        boolean forceFull = "android.intent.action.BOOT_COMPLETED".equals(action)
+                || "android.intent.action.MY_PACKAGE_REPLACED".equals(action);
+        WidgetRenderer.updateAllWidgets(context, !forceFull);
+        AlarmWidgetRenderer.updateAllWidgets(context, !forceFull);
     }
 }

@@ -139,9 +139,31 @@ public final class WidgetRenderer {
     }
 
     /**
-     * 更新单个桌面小工具（支持 1×1 极简 "N天"/"N"、2×1 常规横条、2×2 大卡片、自定义字号与字体）。
+     * 生成背景与布局复用签名：仅当签名与上次完整渲染完全一致时，定时刷新才允许跳过 Bitmap 重绘。
+     */
+    public static String buildRenderKey(Context context, WidgetSizeCalculator.Metrics metrics,
+                                        int widthDp, int heightDp, WidgetConfig config) {
+        boolean isNight = isSystemNightMode(context);
+        return metrics.mode.name()
+                + "|" + widthDp + "x" + heightDp
+                + "|" + config.themeMode
+                + "|" + config.bgAlpha
+                + "|" + Math.round(metrics.radiusDp * 10f)
+                + "|" + (isNight ? "1" : "0");
+    }
+
+    /**
+     * 更新单个桌面小工具（默认完整更新，包含背景 Bitmap）。
      */
     public static void updateWidget(Context context, AppWidgetManager manager, int widgetId) {
+        updateWidget(context, manager, widgetId, false);
+    }
+
+    /**
+     * 更新单个桌面小工具（支持 1×1 极简 "N天"/"N"、2×1 常规横条、2×2 大卡片、自定义字号与字体）。
+     * 当 allowPartial 为 true 且背景/布局签名未变化时，使用 partiallyUpdateAppWidget 复用已有背景 Bitmap。
+     */
+    public static void updateWidget(Context context, AppWidgetManager manager, int widgetId, boolean allowPartial) {
         WidgetConfig config = WidgetPreferences.load(context, widgetId);
         float density = context.getResources().getDisplayMetrics().density;
 
@@ -183,17 +205,22 @@ public final class WidgetRenderer {
         RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
         Palette palette = resolvePalette(context, config);
 
-        // 动态圆角半透明背景
-        if (palette.transparent) {
-            views.setViewVisibility(R.id.widget_bg, View.INVISIBLE);
-        } else {
-            views.setViewVisibility(R.id.widget_bg, View.VISIBLE);
-            int bgW = Math.round(Math.max(widthDp, 56) * density * 1.2f);
-            int bgH = Math.round(Math.max(heightDp, 56) * density * 1.2f);
-            bgW = Math.min(bgW, 720);
-            bgH = Math.min(bgH, 720);
-            Bitmap card = createCardBitmap(context, palette, bgW, bgH, metrics.radiusDp);
-            views.setImageViewBitmap(R.id.widget_bg, card);
+        String renderKey = buildRenderKey(context, metrics, widthDp, heightDp, config);
+        boolean reuseBg = allowPartial && renderKey.equals(WidgetPreferences.loadRenderKey(context, widgetId));
+
+        // 仅在首次渲染或布局/尺寸/主题/透明度变化时重新绘制并传输背景 Bitmap
+        if (!reuseBg) {
+            if (palette.transparent) {
+                views.setViewVisibility(R.id.widget_bg, View.INVISIBLE);
+            } else {
+                views.setViewVisibility(R.id.widget_bg, View.VISIBLE);
+                int bgW = Math.round(Math.max(widthDp, 56) * density * 1.2f);
+                int bgH = Math.round(Math.max(heightDp, 56) * density * 1.2f);
+                bgW = Math.min(bgW, 720);
+                bgH = Math.min(bgH, 720);
+                Bitmap card = createCardBitmap(context, palette, bgW, bgH, metrics.radiusDp);
+                views.setImageViewBitmap(R.id.widget_bg, card);
+            }
         }
 
         // 动态调整内边距
@@ -244,7 +271,12 @@ public final class WidgetRenderer {
         );
         views.setOnClickPendingIntent(R.id.widget_root, clickPi);
 
-        manager.updateAppWidget(widgetId, views);
+        if (reuseBg) {
+            manager.partiallyUpdateAppWidget(widgetId, views);
+        } else {
+            manager.updateAppWidget(widgetId, views);
+            WidgetPreferences.saveRenderKey(context, widgetId, renderKey);
+        }
     }
 
     /**
@@ -272,13 +304,17 @@ public final class WidgetRenderer {
     }
 
     /**
-     * 刷新当前桌面上所有已存在的倒计时小工具。
+     * 刷新当前桌面上所有已存在的倒计时小工具（默认尽量复用已有背景 Bitmap）。
      */
     public static void updateAllWidgets(Context context) {
+        updateAllWidgets(context, true);
+    }
+
+    public static void updateAllWidgets(Context context, boolean allowPartial) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = getAllPlacedWidgetIds(context);
         for (int id : ids) {
-            updateWidget(context, manager, id);
+            updateWidget(context, manager, id, allowPartial);
         }
         if (ids.length > 0) {
             RefreshScheduler.scheduleNextMidnight(context);

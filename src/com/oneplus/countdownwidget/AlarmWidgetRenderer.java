@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -40,9 +41,25 @@ public final class AlarmWidgetRenderer {
     }
 
     /**
-     * 更新单个“下一个闹钟”桌面小工具。
+     * 判断当前屏幕是否处于点亮可交互状态。
+     */
+    public static boolean isScreenInteractive(Context context) {
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        return pm == null || pm.isInteractive();
+    }
+
+    /**
+     * 更新单个“下一个闹钟”桌面小工具（默认完整更新，包含背景 Bitmap）。
      */
     public static void updateWidget(Context context, AppWidgetManager manager, int widgetId) {
+        updateWidget(context, manager, widgetId, false);
+    }
+
+    /**
+     * 更新单个“下一个闹钟”桌面小工具。
+     * 当 allowPartial 为 true 且背景/布局签名未变化时，使用 partiallyUpdateAppWidget 复用已有背景 Bitmap。
+     */
+    public static void updateWidget(Context context, AppWidgetManager manager, int widgetId, boolean allowPartial) {
         WidgetConfig config = WidgetPreferences.load(context, widgetId);
         float density = context.getResources().getDisplayMetrics().density;
 
@@ -83,17 +100,22 @@ public final class AlarmWidgetRenderer {
         RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
         WidgetRenderer.Palette palette = WidgetRenderer.resolvePalette(context, config);
 
-        // 动态圆角半透明背景
-        if (palette.transparent) {
-            views.setViewVisibility(R.id.widget_bg, View.INVISIBLE);
-        } else {
-            views.setViewVisibility(R.id.widget_bg, View.VISIBLE);
-            int bgW = Math.round(Math.max(widthDp, 56) * density * 1.2f);
-            int bgH = Math.round(Math.max(heightDp, 56) * density * 1.2f);
-            bgW = Math.min(bgW, 720);
-            bgH = Math.min(bgH, 720);
-            Bitmap card = WidgetRenderer.createCardBitmap(context, palette, bgW, bgH, metrics.radiusDp);
-            views.setImageViewBitmap(R.id.widget_bg, card);
+        String renderKey = WidgetRenderer.buildRenderKey(context, metrics, widthDp, heightDp, config);
+        boolean reuseBg = allowPartial && renderKey.equals(WidgetPreferences.loadRenderKey(context, widgetId));
+
+        // 仅在首次渲染或布局/尺寸/主题/透明度变化时重新绘制并传输背景 Bitmap
+        if (!reuseBg) {
+            if (palette.transparent) {
+                views.setViewVisibility(R.id.widget_bg, View.INVISIBLE);
+            } else {
+                views.setViewVisibility(R.id.widget_bg, View.VISIBLE);
+                int bgW = Math.round(Math.max(widthDp, 56) * density * 1.2f);
+                int bgH = Math.round(Math.max(heightDp, 56) * density * 1.2f);
+                bgW = Math.min(bgW, 720);
+                bgH = Math.min(bgH, 720);
+                Bitmap card = WidgetRenderer.createCardBitmap(context, palette, bgW, bgH, metrics.radiusDp);
+                views.setImageViewBitmap(R.id.widget_bg, card);
+            }
         }
 
         int padPx = Math.round(metrics.paddingDp * density);
@@ -142,7 +164,12 @@ public final class AlarmWidgetRenderer {
         );
         views.setOnClickPendingIntent(R.id.widget_root, clickPi);
 
-        manager.updateAppWidget(widgetId, views);
+        if (reuseBg) {
+            manager.partiallyUpdateAppWidget(widgetId, views);
+        } else {
+            manager.updateAppWidget(widgetId, views);
+            WidgetPreferences.saveRenderKey(context, widgetId, renderKey);
+        }
     }
 
     /**
@@ -169,13 +196,18 @@ public final class AlarmWidgetRenderer {
     }
 
     /**
-     * 刷新所有“下一个闹钟”小工具并安排下一次分钟级刷新。
+     * 刷新所有“下一个闹钟”小工具并安排下一次非唤醒分钟级刷新。
+     * 仅在屏幕点亮且 allowPartial 为 true 时跳过背景重绘，熄屏时不强制唤醒 CPU。
      */
     public static void updateAllWidgets(Context context) {
+        updateAllWidgets(context, true);
+    }
+
+    public static void updateAllWidgets(Context context, boolean allowPartial) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = getAllPlacedAlarmWidgetIds(context);
         for (int id : ids) {
-            updateWidget(context, manager, id);
+            updateWidget(context, manager, id, allowPartial);
         }
         if (ids.length > 0 && getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
             scheduleNextMinuteTick(context);
@@ -190,9 +222,10 @@ public final class AlarmWidgetRenderer {
             return;
         }
         long now = System.currentTimeMillis();
-        // 对齐到下一个整分钟后 2 秒刷新，确保剩余时间平滑递减
+        // 使用非唤醒 AlarmManager.RTC（而非 setAndAllowWhileIdle）：
+        // 亮屏时对齐下一个整分钟 + 2 秒平滑更新；熄屏 Doze 期间不会唤醒 CPU，亮屏后自动补发。
         long nextTick = ((now / 60_000L) + 1L) * 60_000L + 2_000L;
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC, nextTick, buildTickIntent(context));
+        alarmManager.set(AlarmManager.RTC, nextTick, buildTickIntent(context));
     }
 
     public static void cancelTick(Context context) {

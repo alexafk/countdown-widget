@@ -23,6 +23,7 @@ public final class WidgetPreferences {
     private static final String SUFFIX_SHOW_UNIT = "_show_unit";
     private static final String SUFFIX_FONT_SCALE = "_font_scale";
     private static final String SUFFIX_FONT_FAMILY = "_font_family";
+    private static final String SUFFIX_RENDER_KEY = "_render_key";
 
     private WidgetPreferences() {
     }
@@ -63,6 +64,16 @@ public final class WidgetPreferences {
         return getPrefs(context).contains(KEY_PREFIX + widgetId + SUFFIX_DATE);
     }
 
+    public static void saveRenderKey(Context context, int widgetId, String renderKey) {
+        getPrefs(context).edit()
+                .putString(KEY_PREFIX + widgetId + SUFFIX_RENDER_KEY, renderKey)
+                .apply();
+    }
+
+    public static String loadRenderKey(Context context, int widgetId) {
+        return getPrefs(context).getString(KEY_PREFIX + widgetId + SUFFIX_RENDER_KEY, "");
+    }
+
     public static void delete(Context context, int widgetId) {
         String p = KEY_PREFIX + widgetId;
         getPrefs(context).edit()
@@ -74,6 +85,7 @@ public final class WidgetPreferences {
                 .remove(p + SUFFIX_SHOW_UNIT)
                 .remove(p + SUFFIX_FONT_SCALE)
                 .remove(p + SUFFIX_FONT_FAMILY)
+                .remove(p + SUFFIX_RENDER_KEY)
                 .apply();
     }
 
