@@ -157,8 +157,10 @@ public final class MemosClient {
             JSONObject json = new JSONObject(resp.body);
             String name = json.optString("name", "");
             String respFilename = json.optString("filename", filename);
+            // 使用相对路径（如 /file/attachments/...），兼容 Memos 26.10+ 未配置 instanceUrl 的校验，
+            // 且后续变更域名或局域网 IP 时图片链接依然有效
             String url = !name.isEmpty()
-                    ? config.serverUrl + "/file/" + name + "/" + respFilename
+                    ? "/file/" + name + "/" + respFilename
                     : "";
             return new ResourceRef(name, url, 0L, isAttachment);
         } catch (Exception e) {
@@ -187,7 +189,7 @@ public final class MemosClient {
             JSONObject json = new JSONObject(resp.body);
             long id = json.optLong("id", 0L);
             String name = json.optString("name", "");
-            String url = id > 0 ? config.serverUrl + "/o/r/" + id : "";
+            String url = id > 0 ? "/o/r/" + id : "";
             return new ResourceRef(name, url, id, false);
         } catch (Exception e) {
             return null;
