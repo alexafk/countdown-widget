@@ -27,19 +27,27 @@ public final class WeChatHtmlToMarkdown {
         public final String bodyHtml;
         public final String sourceUrl;
         public final boolean blockedByCaptcha;
+        public final List<String> videoUrls;
 
         public Article(String title, String author, String publishTime,
                        String bodyHtml, String sourceUrl, boolean blockedByCaptcha) {
+            this(title, author, publishTime, bodyHtml, sourceUrl, blockedByCaptcha, new ArrayList<String>());
+        }
+
+        public Article(String title, String author, String publishTime,
+                       String bodyHtml, String sourceUrl, boolean blockedByCaptcha,
+                       List<String> videoUrls) {
             this.title = title;
             this.author = author;
             this.publishTime = publishTime;
             this.bodyHtml = bodyHtml;
             this.sourceUrl = sourceUrl;
             this.blockedByCaptcha = blockedByCaptcha;
+            this.videoUrls = videoUrls == null ? new ArrayList<String>() : videoUrls;
         }
     }
 
-    private static final Pattern TAG_PATTERN = Pattern.compile("(?is)<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*?)>");
+    private static final Pattern TAG_PATTERN = Pattern.compile("(?is)<(/?)([a-zA-Z][a-zA-Z0-9\\-]*)([^>]*?)>");
     private static final Pattern ATTR_PATTERN = Pattern.compile(
             "(?is)([a-zA-Z_:][a-zA-Z0-9_.:-]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))");
     private static final Pattern OG_TITLE_PATTERN = Pattern.compile(
@@ -91,7 +99,60 @@ public final class WeChatHtmlToMarkdown {
         if (bodyHtml.isEmpty()) {
             bodyHtml = extractTagInner(html, "article");
         }
-        return new Article(title, author, publishTime, bodyHtml, sourceUrl, blocked);
+        List<String> videoUrls = extractScriptVideoUrls(html);
+        return new Article(title, author, publishTime, bodyHtml, sourceUrl, blocked, videoUrls);
+    }
+
+    /**
+     * 从公众号 HTML 脚本中提取原生 mpvideo / 腾讯视频直链（解码 \/ 与 \x26 等转义并去重）。
+     */
+    public static List<String> extractScriptVideoUrls(String html) {
+        List<String> list = new ArrayList<>();
+        if (html == null || html.isEmpty()) {
+            return list;
+        }
+        String unescaped = html
+                .replace("\\/", "/")
+                .replace("\\x26", "&")
+                .replace("\\u0026", "&")
+                .replace("\\x3a", ":")
+                .replace("\\x3A", ":");
+        Matcher m = Pattern.compile(
+                "(?i)(https?://(?:mpvideo\\.qpic\\.cn|wxsnsdy\\.tc\\.qq\\.com|v\\.qq\\.com/txp/iframe/player\\.html)[^\"'\\s<>\\\\)]+)")
+                .matcher(unescaped);
+        while (m.find()) {
+            String url = decodeEntities(m.group(1).trim());
+            while (url.endsWith(";") || url.endsWith(",") || url.endsWith("\\")) {
+                url = url.substring(0, url.length() - 1);
+            }
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                if ((url.contains("mpvideo.qpic.cn") && url.contains(".mp4"))
+                        || url.contains("v.qq.com/txp/iframe/player.html")
+                        || url.contains("wxsnsdy.tc.qq.com")) {
+                    if (!list.contains(url)) {
+                        list.add(url);
+                    }
+                }
+            }
+            if (list.size() >= 10) {
+                break;
+            }
+        }
+        return list;
+    }
+
+    private static String normalizeVideoUrl(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String u = decodeEntities(raw.trim());
+        if (u.startsWith("//")) {
+            u = "https:" + u;
+        }
+        if (u.startsWith("http://") || u.startsWith("https://")) {
+            return u;
+        }
+        return "";
     }
 
     /**
@@ -230,6 +291,41 @@ public final class WeChatHtmlToMarkdown {
                                 out.append("\n\n");
                             }
                         }
+                    }
+                } else if ("video".equals(tag) || "source".equals(tag)) {
+                    String vidUrl = getAttr(attrs, "data-src");
+                    if (vidUrl == null || vidUrl.trim().isEmpty()) {
+                        vidUrl = getAttr(attrs, "src");
+                    }
+                    vidUrl = normalizeVideoUrl(vidUrl);
+                    if (!vidUrl.isEmpty()) {
+                        ensureBlankLine(out, blockquoteDepth);
+                        out.append("[🎬 观看视频](").append(vidUrl).append(")\n\n");
+                    }
+                } else if ("iframe".equals(tag)) {
+                    String frameUrl = getAttr(attrs, "data-src");
+                    if (frameUrl == null || frameUrl.trim().isEmpty()) {
+                        frameUrl = getAttr(attrs, "src");
+                    }
+                    frameUrl = normalizeVideoUrl(frameUrl);
+                    if (!frameUrl.isEmpty()) {
+                        ensureBlankLine(out, blockquoteDepth);
+                        String label = frameUrl.contains("v.qq.com") ? "🎬 观看腾讯视频" : "🎬 观看内嵌视频";
+                        out.append('[').append(label).append("](").append(frameUrl).append(")\n\n");
+                    }
+                } else if ("mp-common-videosnap".equals(tag)) {
+                    String desc = decodeEntities(getAttr(attrs, "data-desc") == null ? "" : getAttr(attrs, "data-desc").trim());
+                    String snapUrl = normalizeVideoUrl(getAttr(attrs, "data-url"));
+                    ensureBlankLine(out, blockquoteDepth);
+                    if (!snapUrl.isEmpty()) {
+                        String title = desc.isEmpty() ? "观看内嵌视频号" : desc;
+                        out.append("[🎬 视频号：").append(title).append("](").append(snapUrl).append(")\n\n");
+                    } else {
+                        out.append("> 🎬 视频号");
+                        if (!desc.isEmpty()) {
+                            out.append("：").append(desc);
+                        }
+                        out.append("（需在微信原文中观看）\n\n");
                     }
                 } else if ("table".equals(tag)) {
                     ensureBlankLine(out, blockquoteDepth);

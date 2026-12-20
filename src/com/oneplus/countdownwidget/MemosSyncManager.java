@@ -104,6 +104,27 @@ public final class MemosSyncManager {
                 } else {
                     extraNote = "> 未解析到正文容器，已保存标题与原文链接。";
                 }
+
+                // 追加从公众号脚本中提取出的原生视频直链（不下载，直接链接；跳过正文已出现的重复链接）
+                if (!article.videoUrls.isEmpty()) {
+                    StringBuilder vidBlock = new StringBuilder();
+                    int idx = 1;
+                    for (String vUrl : article.videoUrls) {
+                        if (bodyMarkdown != null && bodyMarkdown.contains(vUrl)) {
+                            continue;
+                        }
+                        if (vidBlock.length() == 0) {
+                            vidBlock.append("## 文中视频链接\n\n");
+                        }
+                        vidBlock.append("- [🎬 观看视频 ").append(idx++).append("](").append(vUrl).append(")\n");
+                    }
+                    if (vidBlock.length() > 0) {
+                        vidBlock.append("\n> 提示：微信视频直链可能有时效性，如无法播放请点击顶部原文链接在微信内观看。");
+                        bodyMarkdown = bodyMarkdown.isEmpty()
+                                ? vidBlock.toString()
+                                : (bodyMarkdown + "\n\n" + vidBlock.toString());
+                    }
+                }
             } catch (Exception e) {
                 extraNote = "> 抓取正文失败（" + e.getMessage() + "），已保存标题与原文链接。";
             }

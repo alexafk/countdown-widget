@@ -212,6 +212,23 @@ public class CountdownFormatterTest {
         assertTrue(composed.startsWith("# AI 动画实战指南 & 复盘"), "composed starts with title");
         assertTrue(composed.contains("#公众号"), "composed contains tag");
 
+        // 公众号内嵌视频直链提取测试（iframe、mp-common-videosnap、script mpvideo）
+        String videoHtml =
+                "<html><body><div id='js_content'>"
+                + "<p>视频演示如下：</p>"
+                + "<iframe class='video_iframe' data-src='https://v.qq.com/txp/iframe/player.html?vid=abc123'></iframe>"
+                + "<mp-common-videosnap data-desc='演示片段'></mp-common-videosnap>"
+                + "</div><script>"
+                + "var video='https:\\/\\/mpvideo.qpic.cn\\/0bc3abc.f10002.mp4?dis_k=1\\x26dis_t=2';"
+                + "</script></body></html>";
+        WeChatHtmlToMarkdown.Article vArt = WeChatHtmlToMarkdown.extractArticle(
+                videoHtml, "https://mp.weixin.qq.com/s/vtest");
+        String vMd = WeChatHtmlToMarkdown.htmlToMarkdown(vArt.bodyHtml, null);
+        assertTrue(vMd.contains("[🎬 观看腾讯视频](https://v.qq.com/txp/iframe/player.html?vid=abc123)"), "iframe link");
+        assertTrue(vMd.contains("演示片段"), "videosnap desc");
+        assertTrue(vArt.videoUrls.size() >= 1, "should extract script mpvideo url");
+        assertTrue(vArt.videoUrls.get(0).contains("mpvideo.qpic.cn/0bc3abc.f10002.mp4?dis_k=1&dis_t=2"), "decoded mp4 url");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 
