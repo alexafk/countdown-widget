@@ -1,5 +1,6 @@
 import com.oneplus.countdownwidget.AlarmFormatter;
 import com.oneplus.countdownwidget.CountdownFormatter;
+import com.oneplus.countdownwidget.SharedItemParser;
 import com.oneplus.countdownwidget.WidgetSizeCalculator;
 
 import java.time.LocalDate;
@@ -124,6 +125,27 @@ public class CountdownFormatterTest {
         long tomorrow0730 = LocalDateTime.of(2026, 12, 21, 7, 30, 0).atZone(sh).toInstant().toEpochMilli();
         AlarmFormatter.Result nextDay = AlarmFormatter.format(now10, tomorrow0730, sh);
         assertEq("明天 07:30", nextDay.timeLabel, "tomorrow label");
+
+        // 微信转发内容解析测试
+        SharedItemParser.ParsedText wxArticle = SharedItemParser.parseText(
+                "", "如何做好时间管理 https://mp.weixin.qq.com/s/abc123XYZ");
+        assertEq(SharedItemParser.TYPE_WECHAT_ARTICLE, wxArticle.type, "wechat article type");
+        assertEq("https://mp.weixin.qq.com/s/abc123XYZ", wxArticle.url, "wechat article url");
+        assertEq("如何做好时间管理", wxArticle.title, "wechat article title");
+
+        SharedItemParser.ParsedText wxVideo = SharedItemParser.parseText(
+                "超赞视频号", "看看这个视频号 https://channels.weixin.qq.com/web/pages/feed?oid=1");
+        assertEq(SharedItemParser.TYPE_WECHAT_VIDEO, wxVideo.type, "wechat video type");
+        assertEq("超赞视频号", wxVideo.title, "wechat video subject title");
+
+        SharedItemParser.ParsedText normalLink = SharedItemParser.parseText(
+                "", "官网 https://example.com/a。");
+        assertEq(SharedItemParser.TYPE_LINK, normalLink.type, "normal link type");
+        assertEq("https://example.com/a", normalLink.url, "trim trailing chinese period");
+
+        SharedItemParser.ParsedText plainText = SharedItemParser.parseText("", "明天记得带钥匙");
+        assertEq(SharedItemParser.TYPE_TEXT, plainText.type, "plain text type");
+        assertEq("", plainText.url, "plain text empty url");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }

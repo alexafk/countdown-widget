@@ -2,41 +2,146 @@ package com.oneplus.countdownwidget;
 
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
-import android.content.ComponentName;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.io.File;
+import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * 应用主界面：展示当前已放在桌面上的所有倒计时小工具及 Nova Launcher 添加指引。
+ * 应用主界面：管理已放置的桌面小工具，并展示从微信转发/分享收到的公众号链接、视频号链接、图片与视频。
  */
 public class MainActivity extends Activity {
 
+    public static final String EXTRA_OPEN_TAB = "extra_open_tab";
+    public static final int TAB_WIDGETS = 0;
+    public static final int TAB_SHARED = 1;
+
+    private TextView tabWidgets;
+    private TextView tabShared;
+    private View sectionWidgets;
+    private View sectionShared;
+
     private LinearLayout listContainer;
     private TextView emptyHint;
+
+    private LinearLayout sharedListContainer;
+    private TextView sharedEmptyHint;
+    private TextView txtSharedCount;
+    private View btnClearShared;
+
+    private int currentTab = TAB_WIDGETS;
+    private final SimpleDateFormat timeFmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
+        tabWidgets = findViewById(R.id.tab_widgets);
+        tabShared = findViewById(R.id.tab_shared);
+        sectionWidgets = findViewById(R.id.section_widgets);
+        sectionShared = findViewById(R.id.section_shared);
+
         listContainer = findViewById(R.id.widget_list_container);
         emptyHint = findViewById(R.id.txt_empty_hint);
+
+        sharedListContainer = findViewById(R.id.shared_list_container);
+        sharedEmptyHint = findViewById(R.id.txt_shared_empty);
+        txtSharedCount = findViewById(R.id.txt_shared_count);
+        btnClearShared = findViewById(R.id.btn_clear_shared);
+
+        tabWidgets.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchTab(TAB_WIDGETS);
+            }
+        });
+        tabShared.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchTab(TAB_SHARED);
+            }
+        });
+        btnClearShared.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                SharedItemStore.clearAll(MainActivity.this);
+                refreshSharedList();
+                Toast.makeText(MainActivity.this, "已清空收藏记录", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        applyTabFromIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyTabFromIntent(intent);
+    }
+
+    private void applyTabFromIntent(Intent intent) {
+        if (intent != null && intent.hasExtra(EXTRA_OPEN_TAB)) {
+            currentTab = intent.getIntExtra(EXTRA_OPEN_TAB, TAB_WIDGETS);
+        }
+        switchTab(currentTab);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refreshList();
+        refreshWidgetList();
+        refreshSharedList();
     }
 
-    private void refreshList() {
+    private void switchTab(int tab) {
+        currentTab = tab;
+        float density = getResources().getDisplayMetrics().density;
+        boolean showWidgets = (tab == TAB_WIDGETS);
+
+        sectionWidgets.setVisibility(showWidgets ? View.VISIBLE : View.GONE);
+        sectionShared.setVisibility(showWidgets ? View.GONE : View.VISIBLE);
+
+        styleTab(tabWidgets, showWidgets, density);
+        styleTab(tabShared, !showWidgets, density);
+    }
+
+    private void styleTab(TextView tv, boolean active, float density) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(10 * density);
+        if (active) {
+            gd.setColor(getColor(R.color.accent_blue));
+            tv.setTextColor(Color.WHITE);
+        } else {
+            gd.setColor(getColor(R.color.surface_card));
+            gd.setStroke(Math.round(1 * density), getColor(R.color.card_stroke));
+            tv.setTextColor(getColor(R.color.text_secondary));
+        }
+        tv.setBackground(gd);
+    }
+
+    private void refreshWidgetList() {
         listContainer.removeAllViews();
         int[] countdownIds = WidgetRenderer.getAllPlacedWidgetIds(this);
         int[] alarmIds = AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this);
@@ -83,12 +188,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         int pad = Math.round(16 * density);
         card.setPadding(pad, pad, pad, pad);
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(14 * density);
-        bg.setColor(getColor(R.color.surface_card));
-        bg.setStroke(Math.round(1 * density), getColor(R.color.card_stroke));
-        card.setBackground(bg);
+        card.setBackground(makeCardBg(density));
 
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -133,5 +233,248 @@ public class MainActivity extends Activity {
         });
 
         listContainer.addView(card);
+    }
+
+    private void refreshSharedList() {
+        sharedListContainer.removeAllViews();
+        List<SharedItem> items = SharedItemStore.loadAll(this);
+        txtSharedCount.setText("已收到的内容 (" + items.size() + ")");
+        btnClearShared.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
+
+        if (items.isEmpty()) {
+            sharedEmptyHint.setVisibility(View.VISIBLE);
+            return;
+        }
+        sharedEmptyHint.setVisibility(View.GONE);
+
+        float density = getResources().getDisplayMetrics().density;
+        for (final SharedItem item : items) {
+            sharedListContainer.addView(buildSharedItemCard(item, density));
+        }
+    }
+
+    private View buildSharedItemCard(final SharedItem item, float density) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(14 * density);
+        card.setPadding(pad, pad, pad, pad);
+        card.setBackground(makeCardBg(density));
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        cardLp.bottomMargin = Math.round(12 * density);
+        card.setLayoutParams(cardLp);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView badge = new TextView(this);
+        badge.setText(SharedItemParser.getTypeLabel(item.type));
+        badge.setTextSize(11f);
+        badge.setTextColor(Color.WHITE);
+        badge.setPadding(Math.round(8 * density), Math.round(3 * density),
+                Math.round(8 * density), Math.round(3 * density));
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setCornerRadius(6 * density);
+        badgeBg.setColor(SharedItemParser.getTypeColor(item.type));
+        badge.setBackground(badgeBg);
+        header.addView(badge);
+
+        TextView timeTv = new TextView(this);
+        timeTv.setText(item.createdAt > 0 ? timeFmt.format(new Date(item.createdAt)) : "");
+        timeTv.setTextSize(11f);
+        timeTv.setTextColor(getColor(R.color.text_secondary));
+        LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        timeLp.leftMargin = Math.round(8 * density);
+        timeTv.setLayoutParams(timeLp);
+        header.addView(timeTv);
+        card.addView(header);
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText(item.title);
+        titleTv.setTextSize(15f);
+        titleTv.setTextColor(getColor(R.color.text_primary));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        titleLp.topMargin = Math.round(8 * density);
+        titleTv.setLayoutParams(titleLp);
+        card.addView(titleTv);
+
+        if (item.hasUrl() || (!item.isMedia() && item.text != null && !item.text.isEmpty())) {
+            TextView subTv = new TextView(this);
+            String body = item.hasUrl() ? item.url : item.text;
+            subTv.setText(body);
+            subTv.setTextSize(12f);
+            subTv.setTextColor(item.hasUrl() ? getColor(R.color.accent_blue) : getColor(R.color.text_secondary));
+            subTv.setMaxLines(2);
+            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            subLp.topMargin = Math.round(4 * density);
+            subTv.setLayoutParams(subLp);
+            card.addView(subTv);
+        }
+
+        if (item.isMedia() && item.filePath != null && new File(item.filePath).exists()) {
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    Math.round(160 * density)
+            );
+            thumbLp.topMargin = Math.round(10 * density);
+            thumb.setLayoutParams(thumbLp);
+            thumb.setBackgroundColor(0x22000000);
+
+            Bitmap bmp = loadThumbnail(item);
+            if (bmp != null) {
+                thumb.setImageBitmap(bmp);
+            }
+            card.addView(thumb);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        actLp.topMargin = Math.round(10 * density);
+        actions.setLayoutParams(actLp);
+
+        if (item.isMedia()) {
+            String openLabel = SharedItemParser.TYPE_VIDEO.equals(item.type) ? "播放视频" : "查看图片";
+            actions.addView(makeActionChip(openLabel, getColor(R.color.accent_blue), density,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            openMediaPreview(item);
+                        }
+                    }));
+        } else if (item.hasUrl()) {
+            actions.addView(makeActionChip("打开链接", getColor(R.color.accent_blue), density,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            openUrl(item.url);
+                        }
+                    }));
+        }
+
+        if (!item.isMedia()) {
+            final String copyValue = item.hasUrl() ? item.url : item.text;
+            if (copyValue != null && !copyValue.isEmpty()) {
+                actions.addView(makeActionChip("复制", getColor(R.color.text_secondary), density,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                copyText(copyValue);
+                            }
+                        }));
+            }
+        }
+
+        actions.addView(makeActionChip("删除", 0xFFEF4444, density,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        SharedItemStore.deleteById(MainActivity.this, item.id);
+                        refreshSharedList();
+                    }
+                }));
+
+        card.addView(actions);
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (item.isMedia()) {
+                    openMediaPreview(item);
+                } else if (item.hasUrl()) {
+                    openUrl(item.url);
+                } else if (item.text != null && !item.text.isEmpty()) {
+                    copyText(item.text);
+                }
+            }
+        });
+
+        return card;
+    }
+
+    private Bitmap loadThumbnail(SharedItem item) {
+        if (SharedItemParser.TYPE_IMAGE.equals(item.type)) {
+            return SharePreviewActivity.decodeSampledBitmap(item.filePath, 640, 480);
+        }
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(item.filePath);
+            return retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            try {
+                retriever.release();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private TextView makeActionChip(String label, int textColor, float density, View.OnClickListener listener) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(12f);
+        tv.setTextColor(textColor);
+        int ph = Math.round(10 * density);
+        int pv = Math.round(5 * density);
+        tv.setPadding(ph, pv, ph, pv);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        lp.leftMargin = Math.round(8 * density);
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(listener);
+        return tv;
+    }
+
+    private GradientDrawable makeCardBg(float density) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(14 * density);
+        bg.setColor(getColor(R.color.surface_card));
+        bg.setStroke(Math.round(1 * density), getColor(R.color.card_stroke));
+        return bg;
+    }
+
+    private void openUrl(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开链接", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openMediaPreview(SharedItem item) {
+        Intent intent = new Intent(this, SharePreviewActivity.class);
+        intent.putExtra(SharePreviewActivity.EXTRA_TYPE, item.type);
+        intent.putExtra(SharePreviewActivity.EXTRA_PATH, item.filePath);
+        intent.putExtra(SharePreviewActivity.EXTRA_TITLE, item.title);
+        startActivity(intent);
+    }
+
+    private void copyText(String value) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("B倒计时", value));
+            Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show();
+        }
     }
 }

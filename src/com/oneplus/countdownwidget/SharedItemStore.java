@@ -1,0 +1,137 @@
+package com.oneplus.countdownwidget;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 使用 Android 原生 org.json 将接收到的微信分享内容持久化到 App 私有目录。
+ */
+public final class SharedItemStore {
+
+    private static final String INDEX_FILE = "shared_items.json";
+    private static final String MEDIA_DIR = "shared_media";
+    private static final int MAX_ITEMS = 200;
+
+    private SharedItemStore() {
+    }
+
+    public static File getMediaDir(Context context) {
+        File dir = new File(context.getFilesDir(), MEDIA_DIR);
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    public static synchronized List<SharedItem> loadAll(Context context) {
+        List<SharedItem> items = new ArrayList<>();
+        File file = new File(context.getFilesDir(), INDEX_FILE);
+        if (!file.exists()) {
+            return items;
+        }
+        try (FileInputStream fis = new FileInputStream(file);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = fis.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            JSONArray arr = new JSONArray(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) {
+                    continue;
+                }
+                items.add(new SharedItem(
+                        o.optString("id", ""),
+                        o.optString("type", SharedItemParser.TYPE_TEXT),
+                        o.optString("title", ""),
+                        o.optString("text", ""),
+                        o.optString("url", ""),
+                        o.optString("filePath", ""),
+                        o.optLong("createdAt", 0L)
+                ));
+            }
+        } catch (Exception ignored) {
+        }
+        return items;
+    }
+
+    public static synchronized void prepend(Context context, List<SharedItem> newItems) {
+        if (newItems == null || newItems.isEmpty()) {
+            return;
+        }
+        List<SharedItem> all = new ArrayList<>(newItems);
+        all.addAll(loadAll(context));
+        while (all.size() > MAX_ITEMS) {
+            SharedItem removed = all.remove(all.size() - 1);
+            deleteMediaFile(removed);
+        }
+        saveAll(context, all);
+    }
+
+    public static synchronized void deleteById(Context context, String id) {
+        List<SharedItem> all = loadAll(context);
+        List<SharedItem> kept = new ArrayList<>();
+        for (SharedItem item : all) {
+            if (item.id.equals(id)) {
+                deleteMediaFile(item);
+            } else {
+                kept.add(item);
+            }
+        }
+        saveAll(context, kept);
+    }
+
+    public static synchronized void clearAll(Context context) {
+        List<SharedItem> all = loadAll(context);
+        for (SharedItem item : all) {
+            deleteMediaFile(item);
+        }
+        saveAll(context, new ArrayList<SharedItem>());
+    }
+
+    private static void deleteMediaFile(SharedItem item) {
+        if (item.filePath != null && !item.filePath.isEmpty()) {
+            File f = new File(item.filePath);
+            if (f.exists()) {
+                f.delete();
+            }
+        }
+    }
+
+    private static void saveAll(Context context, List<SharedItem> items) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (SharedItem item : items) {
+                JSONObject o = new JSONObject();
+                o.put("id", item.id);
+                o.put("type", item.type);
+                o.put("title", item.title);
+                o.put("text", item.text);
+                o.put("url", item.url);
+                o.put("filePath", item.filePath);
+                o.put("createdAt", item.createdAt);
+                arr.put(o);
+            }
+            File file = new File(context.getFilesDir(), INDEX_FILE);
+            File tmp = new File(context.getFilesDir(), INDEX_FILE + ".tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+                fos.getFD().sync();
+            }
+            tmp.renameTo(file);
+        } catch (Exception ignored) {
+        }
+    }
+}
