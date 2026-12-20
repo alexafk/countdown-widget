@@ -380,6 +380,44 @@ public class MainActivity extends Activity {
             errLp.topMargin = Math.round(4 * density);
             errTv.setLayoutParams(errLp);
             card.addView(errTv);
+        } else if (SharedItem.SYNC_SYNCED.equals(item.memosStatus)
+                && SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type)
+                && !item.hasVideoUrl()
+                && item.memosMessage != null && !item.memosMessage.isEmpty()) {
+            TextView noteTv = new TextView(this);
+            noteTv.setText("提示：" + item.memosMessage);
+            noteTv.setTextSize(11f);
+            noteTv.setTextColor(0xFFD97706);
+            noteTv.setMaxLines(3);
+            LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            noteLp.topMargin = Math.round(4 * density);
+            noteTv.setLayoutParams(noteLp);
+            card.addView(noteTv);
+        }
+
+        // 已解析出无水印 MP4 直链时在卡片中醒目展示，支持直接点击播放
+        if (item.hasVideoUrl()) {
+            TextView videoUrlTv = new TextView(this);
+            videoUrlTv.setText("🎬 无水印直链：" + item.videoUrl);
+            videoUrlTv.setTextSize(12f);
+            videoUrlTv.setTextColor(0xFF10B981);
+            videoUrlTv.setMaxLines(2);
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            vLp.topMargin = Math.round(6 * density);
+            videoUrlTv.setLayoutParams(vLp);
+            videoUrlTv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openUrl(item.videoUrl);
+                }
+            });
+            card.addView(videoUrlTv);
         }
 
         if (item.isMedia() && item.filePath != null && new File(item.filePath).exists()) {
@@ -420,6 +458,22 @@ public class MainActivity extends Activity {
                         }
                     }));
         } else if (item.hasUrl()) {
+            if (item.hasVideoUrl()) {
+                actions.addView(makeActionChip("播放直链", 0xFF10B981, density,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                openUrl(item.videoUrl);
+                            }
+                        }));
+                actions.addView(makeActionChip("复制直链", getColor(R.color.accent_blue), density,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                copyText(item.videoUrl);
+                            }
+                        }));
+            }
             String syncText = SharedItem.SYNC_SYNCED.equals(item.memosStatus) ? "重发 Memos"
                     : (SharedItem.SYNC_FAILED.equals(item.memosStatus) ? "重试 Memos" : "发到 Memos");
             actions.addView(makeActionChip(syncText, 0xFF10B981, density,

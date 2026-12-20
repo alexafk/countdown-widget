@@ -145,6 +145,11 @@ public final class MemosSyncManager {
             }
         } else if (SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type)) {
             SphMetaParser.Meta meta = SphParserClient.resolve(config, targetUrl);
+            if (!meta.videoUrl.isEmpty()) {
+                SharedItemStore.updateSyncResult(
+                        context, item.id, SharedItem.SYNC_SYNCING,
+                        "已解析无水印直链，正在发往 Memos…", "", meta.videoUrl);
+            }
             if (!meta.title.isEmpty()) {
                 title = meta.title;
             }
@@ -179,8 +184,20 @@ public final class MemosSyncManager {
             String markdown = WeChatHtmlToMarkdown.composeMemoMarkdown(
                     title, author, publishTime, targetUrl, bodyMarkdown, tagLine);
             MemosClient.CreateResult result = MemosClient.createMemo(config, markdown, uploadedResources);
-            if (result.success && !meta.videoUrl.isEmpty()) {
-                return new MemosClient.CreateResult(true, result.memoName, "已发送视频号（含无水印直链）");
+            if (result.success) {
+                if (!meta.videoUrl.isEmpty()) {
+                    return new MemosClient.CreateResult(true, result.memoName, "已发送视频号（含无水印直链）");
+                }
+                if (!config.hasSphParser()) {
+                    return new MemosClient.CreateResult(true, result.memoName,
+                            "已发送视频号（未配置 8787 解析服务，仅保存原文链接）");
+                }
+                if (!meta.sourceNote.isEmpty()) {
+                    return new MemosClient.CreateResult(true, result.memoName,
+                            "已发送视频号（无直链：" + meta.sourceNote + "）");
+                }
+                return new MemosClient.CreateResult(true, result.memoName,
+                        "已发送视频号（服务端未返回无水印直链）");
             }
             return result;
         }

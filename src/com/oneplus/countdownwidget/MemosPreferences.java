@@ -35,9 +35,9 @@ public final class MemosPreferences {
                 .putString(KEY_TAGS, config.tags)
                 .putBoolean(KEY_AUTO_SYNC, config.autoSync)
                 .putBoolean(KEY_UPLOAD_IMAGES, config.uploadImages)
-                .putString(KEY_SPH_PARSER_URL, config.sphParserUrl)
+                .putString(KEY_SPH_PARSER_URL, SphMetaParser.normalizeParseEndpoint(config.sphParserUrl))
                 .putString(KEY_SPH_PARSER_TOKEN, config.sphParserToken)
-                .apply();
+                .commit();
     }
 
     public static MemosConfig load(Context context) {

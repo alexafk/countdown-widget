@@ -20,15 +20,22 @@ public final class SharedItem {
     public final String memosStatus;
     public final String memosMessage;
     public final String memosName;
+    public final String videoUrl;
 
     public SharedItem(String id, String type, String title, String text,
                       String url, String filePath, long createdAt) {
-        this(id, type, title, text, url, filePath, createdAt, SYNC_NONE, "", "");
+        this(id, type, title, text, url, filePath, createdAt, SYNC_NONE, "", "", "");
     }
 
     public SharedItem(String id, String type, String title, String text,
                       String url, String filePath, long createdAt,
                       String memosStatus, String memosMessage, String memosName) {
+        this(id, type, title, text, url, filePath, createdAt, memosStatus, memosMessage, memosName, "");
+    }
+
+    public SharedItem(String id, String type, String title, String text,
+                      String url, String filePath, long createdAt,
+                      String memosStatus, String memosMessage, String memosName, String videoUrl) {
         this.id = id;
         this.type = type;
         this.title = title;
@@ -39,10 +46,18 @@ public final class SharedItem {
         this.memosStatus = (memosStatus == null || memosStatus.isEmpty()) ? SYNC_NONE : memosStatus;
         this.memosMessage = memosMessage == null ? "" : memosMessage;
         this.memosName = memosName == null ? "" : memosName;
+        this.videoUrl = videoUrl == null ? "" : videoUrl;
     }
 
     public SharedItem withSyncStatus(String status, String message, String name) {
-        return new SharedItem(id, type, title, text, url, filePath, createdAt, status, message, name);
+        return new SharedItem(id, type, title, text, url, filePath, createdAt, status, message, name, videoUrl);
+    }
+
+    public SharedItem withSyncResult(String status, String message, String name, String newVideoUrl) {
+        String effectiveVideo = (newVideoUrl != null && !newVideoUrl.trim().isEmpty())
+                ? newVideoUrl.trim()
+                : this.videoUrl;
+        return new SharedItem(id, type, title, text, url, filePath, createdAt, status, message, name, effectiveVideo);
     }
 
     public boolean isMedia() {
@@ -52,5 +67,9 @@ public final class SharedItem {
 
     public boolean hasUrl() {
         return url != null && !url.trim().isEmpty();
+    }
+
+    public boolean hasVideoUrl() {
+        return videoUrl != null && !videoUrl.trim().isEmpty();
     }
 }

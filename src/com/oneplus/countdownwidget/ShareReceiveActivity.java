@@ -41,12 +41,14 @@ public class ShareReceiveActivity extends Activity {
     private static final class HandleResult {
         final int addedCount;
         final int foundCount;
+        final int retriggeredCount;
         final boolean fromZip;
         final String errorHint;
 
-        HandleResult(int addedCount, int foundCount, boolean fromZip, String errorHint) {
+        HandleResult(int addedCount, int foundCount, int retriggeredCount, boolean fromZip, String errorHint) {
             this.addedCount = addedCount;
             this.foundCount = foundCount;
+            this.retriggeredCount = retriggeredCount;
             this.fromZip = fromZip;
             this.errorHint = errorHint == null ? "" : errorHint;
         }
@@ -84,6 +86,8 @@ public class ShareReceiveActivity extends Activity {
                         String msg;
                         if (result.addedCount > 0) {
                             msg = "已提取并保存 " + result.addedCount + " 条链接";
+                        } else if (result.retriggeredCount > 0) {
+                            msg = "链接已存在，正在重新解析无水印直链并同步到 Memos";
                         } else if (result.foundCount > 0) {
                             msg = "链接已存在，未重复添加";
                         } else if (!result.errorHint.isEmpty()) {
@@ -109,7 +113,7 @@ public class ShareReceiveActivity extends Activity {
     private HandleResult handleShareIntent(Intent intent) {
         if (intent == null || intent.getAction() == null) {
             SharedItemStore.saveLastReceiveLog(this, "收到空 Intent");
-            return new HandleResult(0, 0, false, "空 Intent");
+            return new HandleResult(0, 0, 0, false, "空 Intent");
         }
         String action = intent.getAction();
         String mimeType = intent.getType() == null ? "" : intent.getType().toLowerCase();
@@ -173,6 +177,7 @@ public class ShareReceiveActivity extends Activity {
         }
         SharedItemStore.saveLastReceiveLog(this, diag.toString());
 
+        int retriggered = 0;
         if (added > 0) {
             MemosConfig memosCfg = MemosPreferences.load(this);
             if (memosCfg.isConfigured() && memosCfg.autoSync) {
@@ -188,8 +193,21 @@ public class ShareReceiveActivity extends Activity {
                     }
                 }
             }
+        } else if (!items.isEmpty()) {
+            MemosConfig memosCfg = MemosPreferences.load(this);
+            if (memosCfg.isConfigured() && memosCfg.autoSync) {
+                for (SharedItem candidate : items) {
+                    if (SharedItemParser.TYPE_WECHAT_VIDEO.equals(candidate.type) && candidate.hasUrl()) {
+                        SharedItem existing = SharedItemStore.findByUrl(this, candidate.url);
+                        if (existing != null && !existing.hasVideoUrl()) {
+                            MemosSyncManager.syncItemAsync(this, existing, null);
+                            retriggered++;
+                        }
+                    }
+                }
+            }
         }
-        return new HandleResult(added, items.size(), fromZip, firstError);
+        return new HandleResult(added, items.size(), retriggered, fromZip, firstError);
     }
 
     private List<Uri> collectAllUris(Intent intent) {

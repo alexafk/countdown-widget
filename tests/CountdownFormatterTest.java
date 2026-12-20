@@ -306,6 +306,23 @@ public class CountdownFormatterTest {
         assertTrue(sphMd.contains("[🎬 无水印视频下载 / 播放](http://43.143.1.177:8787/media/abc.mp4)"), "sph md video url");
         assertTrue(sphMd.contains("本色出演精彩合集"), "sph md desc");
 
+        // 视频号解析服务地址规范化与健康检查地址推导测试
+        assertEq("http://43.143.1.177:8787/parse",
+                SphMetaParser.normalizeParseEndpoint("http://43.143.1.177:8787"),
+                "normalize bare host port");
+        assertEq("http://43.143.1.177:8787/parse",
+                SphMetaParser.normalizeParseEndpoint("http://43.143.1.177:8787/"),
+                "normalize trailing slash");
+        assertEq("http://43.143.1.177:8787/parse",
+                SphMetaParser.normalizeParseEndpoint("http://43.143.1.177:8787/parse/"),
+                "normalize existing parse");
+        assertEq("http://43.143.1.177:8787/health",
+                SphMetaParser.buildHealthEndpoint("http://43.143.1.177:8787"),
+                "health endpoint from bare host");
+        assertEq("http://43.143.1.177:8787/health",
+                SphMetaParser.buildHealthEndpoint("http://43.143.1.177:8787/parse"),
+                "health endpoint from parse");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 

@@ -65,7 +65,8 @@ public final class SharedItemStore {
                         o.optLong("createdAt", 0L),
                         o.optString("memosStatus", SharedItem.SYNC_NONE),
                         o.optString("memosMessage", ""),
-                        o.optString("memosName", "")
+                        o.optString("memosName", ""),
+                        o.optString("videoUrl", "")
                 ));
             }
         } catch (Exception ignored) {
@@ -129,12 +130,18 @@ public final class SharedItemStore {
 
     public static synchronized void updateSyncStatus(Context context, String id,
                                                      String status, String message, String memosName) {
+        updateSyncResult(context, id, status, message, memosName, "");
+    }
+
+    public static synchronized void updateSyncResult(Context context, String id,
+                                                     String status, String message,
+                                                     String memosName, String videoUrl) {
         List<SharedItem> all = loadAll(context);
         boolean changed = false;
         for (int i = 0; i < all.size(); i++) {
             SharedItem item = all.get(i);
             if (item.id.equals(id)) {
-                all.set(i, item.withSyncStatus(status, message, memosName));
+                all.set(i, item.withSyncResult(status, message, memosName, videoUrl));
                 changed = true;
                 break;
             }
@@ -142,6 +149,19 @@ public final class SharedItemStore {
         if (changed) {
             saveAll(context, all);
         }
+    }
+
+    public static synchronized SharedItem findByUrl(Context context, String url) {
+        if (url == null || url.trim().isEmpty()) {
+            return null;
+        }
+        String target = SharedItemParser.normalizeWeChatUrl(url);
+        for (SharedItem item : loadAll(context)) {
+            if (item.hasUrl() && target.equals(SharedItemParser.normalizeWeChatUrl(item.url))) {
+                return item;
+            }
+        }
+        return null;
     }
 
     public static synchronized void deleteById(Context context, String id) {
@@ -199,6 +219,7 @@ public final class SharedItemStore {
                 o.put("memosStatus", item.memosStatus);
                 o.put("memosMessage", item.memosMessage);
                 o.put("memosName", item.memosName);
+                o.put("videoUrl", item.videoUrl);
                 arr.put(o);
             }
             byte[] data = arr.toString().getBytes(StandardCharsets.UTF_8);

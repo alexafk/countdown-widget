@@ -123,6 +123,44 @@ public final class SphMetaParser {
         return "";
     }
 
+    /**
+     * 规范化视频号解析服务地址：去除末尾斜杠；若仅填写了 http(s)://host[:port]，自动补全 /parse。
+     */
+    public static String normalizeParseEndpoint(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.trim();
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        if (s.isEmpty()) {
+            return "";
+        }
+        int schemeIdx = s.indexOf("://");
+        if (schemeIdx >= 0) {
+            String rest = s.substring(schemeIdx + 3);
+            if (!rest.isEmpty() && !rest.contains("/")) {
+                return s + "/parse";
+            }
+        }
+        return s;
+    }
+
+    /**
+     * 根据解析服务地址推导 /health 健康检查地址。
+     */
+    public static String buildHealthEndpoint(String raw) {
+        String parseUrl = normalizeParseEndpoint(raw);
+        if (parseUrl.isEmpty()) {
+            return "";
+        }
+        if (parseUrl.endsWith("/parse")) {
+            return parseUrl.substring(0, parseUrl.length() - "/parse".length()) + "/health";
+        }
+        return parseUrl + "/health";
+    }
+
     private static String getAttr(String attrs, String name) {
         Matcher m = ATTR_PATTERN.matcher(attrs);
         while (m.find()) {

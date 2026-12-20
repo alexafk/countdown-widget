@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 public final class SphParserClient {
 
     private static final int CONNECT_TIMEOUT_MS = 10_000;
-    private static final int READ_TIMEOUT_MS = 45_000;
+    private static final int READ_TIMEOUT_MS = 90_000;
 
     private SphParserClient() {
     }
@@ -60,11 +60,15 @@ public final class SphParserClient {
     }
 
     public static SphMetaParser.Meta callWebhook(String parserUrl, String token, String sphUrl) throws Exception {
+        String endpoint = SphMetaParser.normalizeParseEndpoint(parserUrl);
+        if (endpoint.isEmpty()) {
+            throw new Exception("未配置视频号解析服务地址");
+        }
         JSONObject reqBody = new JSONObject();
         reqBody.put("url", sphUrl);
         byte[] payload = reqBody.toString().getBytes(StandardCharsets.UTF_8);
 
-        HttpURLConnection conn = (HttpURLConnection) new URL(parserUrl).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
         conn.setReadTimeout(READ_TIMEOUT_MS);
         conn.setRequestMethod("POST");
@@ -115,39 +119,42 @@ public final class SphParserClient {
         if (config == null || !config.hasSphParser()) {
             throw new Exception("未配置视频号解析服务地址");
         }
-        String url = config.sphParserUrl;
-        String healthUrl = url.endsWith("/parse")
-                ? (url.substring(0, url.length() - "/parse".length()) + "/health")
-                : (url + "/health");
-
-        Exception lastErr = null;
-        for (String target : new String[] { healthUrl, url }) {
-            HttpURLConnection conn = null;
+        String healthUrl = SphMetaParser.buildHealthEndpoint(config.sphParserUrl);
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(healthUrl).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(10_000);
+            conn.setRequestMethod("GET");
+            if (!config.sphParserToken.isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + config.sphParserToken);
+            }
+            int code = conn.getResponseCode();
+            String respBody = readBody(code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream());
+            if (code == 401 || code == 403) {
+                throw new Exception("解析服务 Token 无效 (HTTP " + code + ")");
+            }
+            if (code < 200 || code >= 300) {
+                throw new Exception(healthUrl + " 返回 HTTP " + code);
+            }
             try {
-                conn = (HttpURLConnection) new URL(target).openConnection();
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(10_000);
-                conn.setRequestMethod("GET");
-                if (!config.sphParserToken.isEmpty()) {
-                    conn.setRequestProperty("Authorization", "Bearer " + config.sphParserToken);
+                JSONObject obj = new JSONObject(respBody);
+                if (!"ok".equalsIgnoreCase(obj.optString("status", ""))) {
+                    throw new Exception("status 非 ok");
                 }
-                int code = conn.getResponseCode();
-                if (code >= 200 && code < 300) {
-                    return "视频号解析服务连接正常 (HTTP " + code + ")";
+                boolean cookieOk = obj.optBoolean("cookieConfigured", false);
+                if (cookieOk) {
+                    return "视频号解析服务正常（已配置元宝 Cookie，可解析无水印 MP4）";
                 }
-                if (code == 401 || code == 403) {
-                    throw new Exception("解析服务 Token 无效 (HTTP " + code + ")");
-                }
-                lastErr = new Exception(target + " 返回 HTTP " + code);
-            } catch (Exception e) {
-                lastErr = e;
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
-                }
+                return "视频号解析服务已连通，但服务端未配置元宝 Cookie（仅返回封面与文案）";
+            } catch (Exception jsonErr) {
+                throw new Exception("目标地址不是视频号解析服务（请确认端口为 8787，如 http://43.143.1.177:8787/parse）");
+            }
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
             }
         }
-        throw lastErr != null ? lastErr : new Exception("无法连接视频号解析服务");
     }
 
     private static String firstNonEmpty(JSONObject obj, String... keys) {
