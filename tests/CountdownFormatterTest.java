@@ -227,7 +227,7 @@ public class CountdownFormatterTest {
         assertTrue(vMd.contains("[🎬 观看腾讯视频](https://v.qq.com/txp/iframe/player.html?vid=abc123)"), "iframe link");
         assertTrue(vMd.contains("演示片段"), "videosnap desc");
         assertTrue(vArt.videoUrls.size() >= 1, "should extract script mpvideo url");
-        assertTrue(vArt.videoUrls.get(0).contains("mpvideo.qpic.cn/0bc3abc.f10002.mp4?dis_k=1&dis_t=2"), "decoded mp4 url");
+        assertTrue(vArt.videoUrls.contains("https://mpvideo.qpic.cn/0bc3abc.f10002.mp4?dis_k=1&dis_t=2"), "decoded mp4 url");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
