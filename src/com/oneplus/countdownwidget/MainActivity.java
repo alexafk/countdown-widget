@@ -37,8 +37,7 @@ public class MainActivity extends Activity {
 
     private void refreshList() {
         listContainer.removeAllViews();
-        AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        int[] widgetIds = manager.getAppWidgetIds(new ComponentName(this, CountdownWidgetProvider.class));
+        int[] widgetIds = WidgetRenderer.getAllPlacedWidgetIds(this);
 
         if (widgetIds.length == 0) {
             emptyHint.setVisibility(View.VISIBLE);

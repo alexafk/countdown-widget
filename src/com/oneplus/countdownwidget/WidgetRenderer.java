@@ -2,6 +2,8 @@ package com.oneplus.countdownwidget;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -16,6 +18,8 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 负责将 WidgetConfig 渲染为适用于 Nova Launcher 的 RemoteViews（支持圆角半透明背景与尺寸自适应）。
@@ -115,21 +119,47 @@ public final class WidgetRenderer {
     }
 
     /**
-     * 更新单个桌面小工具。
+     * 更新单个桌面小工具（支持 1×1 极简 "N天"、2×1 常规横条、2×2 大卡片以及任意缩放时的连续字号调节）。
      */
     public static void updateWidget(Context context, AppWidgetManager manager, int widgetId) {
         WidgetConfig config = WidgetPreferences.load(context, widgetId);
-        Bundle options = manager.getAppWidgetOptions(widgetId);
-        int minWidthDp = options != null ? options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140) : 140;
-        int minHeightDp = options != null ? options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 64) : 64;
+        float density = context.getResources().getDisplayMetrics().density;
 
-        boolean compact = minWidthDp < 105;
-        int layoutId = compact ? R.layout.widget_countdown_compact : R.layout.widget_countdown;
-        RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
+        // 优先使用 Nova Launcher 实时上报的组件宽高，缺失时按对应 Provider 的初始尺寸兜底
+        int fallbackW = 140;
+        int fallbackH = 64;
+        AppWidgetProviderInfo info = manager.getAppWidgetInfo(widgetId);
+        if (info != null && density > 0f) {
+            fallbackW = Math.round(info.minWidth / density);
+            fallbackH = Math.round(info.minHeight / density);
+        }
+
+        Bundle options = manager.getAppWidgetOptions(widgetId);
+        int widthDp = options != null ? options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) : 0;
+        int heightDp = options != null ? options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) : 0;
+        if (widthDp <= 0) {
+            widthDp = fallbackW;
+        }
+        if (heightDp <= 0) {
+            heightDp = fallbackH;
+        }
 
         LocalDate today = LocalDate.now();
         LocalDate target = CountdownFormatter.parseDate(config.targetDate, LocalDate.parse(WidgetConfig.DEFAULT_DATE));
         CountdownFormatter.Result result = CountdownFormatter.format(today, target);
+        WidgetSizeCalculator.Metrics metrics = WidgetSizeCalculator.calculate(
+                widthDp, heightDp, result.valueText, result.unitText);
+
+        int layoutId;
+        if (metrics.mode == WidgetSizeCalculator.Mode.TINY) {
+            layoutId = R.layout.widget_countdown_compact;
+        } else if (metrics.mode == WidgetSizeCalculator.Mode.LARGE) {
+            layoutId = R.layout.widget_countdown_large;
+        } else {
+            layoutId = R.layout.widget_countdown;
+        }
+
+        RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
         Palette palette = resolvePalette(context, config);
 
         // 动态圆角半透明背景
@@ -137,26 +167,25 @@ public final class WidgetRenderer {
             views.setViewVisibility(R.id.widget_bg, View.INVISIBLE);
         } else {
             views.setViewVisibility(R.id.widget_bg, View.VISIBLE);
-            float density = context.getResources().getDisplayMetrics().density;
-            int bgW = Math.round(Math.max(minWidthDp, 72) * density * 1.2f);
-            int bgH = Math.round(Math.max(minHeightDp, 56) * density * 1.2f);
-            // 控制最大 Bitmap 尺寸，防止超出 RemoteViews 内存限制
+            int bgW = Math.round(Math.max(widthDp, 56) * density * 1.2f);
+            int bgH = Math.round(Math.max(heightDp, 56) * density * 1.2f);
             bgW = Math.min(bgW, 720);
-            bgH = Math.min(bgH, 480);
-            float radiusDp = compact ? 16f : 18f;
-            Bitmap card = createCardBitmap(context, palette, bgW, bgH, radiusDp);
+            bgH = Math.min(bgH, 720);
+            Bitmap card = createCardBitmap(context, palette, bgW, bgH, metrics.radiusDp);
             views.setImageViewBitmap(R.id.widget_bg, card);
         }
 
-        // 绑定文本与颜色
-        views.setTextViewText(R.id.widget_title, config.title);
-        views.setTextColor(R.id.widget_title, palette.titleColor);
+        // 动态调整内边距
+        int padPx = Math.round(metrics.paddingDp * density);
+        int padVertPx = metrics.mode == WidgetSizeCalculator.Mode.REGULAR
+                ? Math.max(Math.round(padPx * 0.7f), Math.round(4 * density))
+                : padPx;
+        views.setViewPadding(R.id.widget_content, padPx, padVertPx, padPx, padVertPx);
 
-        views.setTextViewText(R.id.widget_status, result.statusLabel);
-        views.setTextColor(R.id.widget_status, palette.subTextColor);
-
+        // 主天数与单位（所有尺寸模式都显示）
         views.setTextViewText(R.id.widget_days, result.valueText);
         views.setTextColor(R.id.widget_days, palette.valueColor);
+        views.setTextViewTextSize(R.id.widget_days, TypedValue.COMPLEX_UNIT_SP, metrics.daysSp);
 
         if (result.unitText.isEmpty()) {
             views.setViewVisibility(R.id.widget_unit, View.GONE);
@@ -164,22 +193,22 @@ public final class WidgetRenderer {
             views.setViewVisibility(R.id.widget_unit, View.VISIBLE);
             views.setTextViewText(R.id.widget_unit, result.unitText);
             views.setTextColor(R.id.widget_unit, palette.subTextColor);
+            views.setTextViewTextSize(R.id.widget_unit, TypedValue.COMPLEX_UNIT_SP, metrics.unitSp);
         }
 
-        // 根据高度与宽度自适应字号
-        float daysSp;
-        if (compact) {
-            daysSp = result.valueText.length() >= 4 ? 22f : 28f;
-        } else if (minHeightDp >= 120) {
-            daysSp = result.valueText.length() >= 4 ? 38f : 48f;
-        } else {
-            daysSp = result.valueText.length() >= 4 ? 28f : 34f;
-        }
-        views.setTextViewTextSize(R.id.widget_days, TypedValue.COMPLEX_UNIT_SP, daysSp);
+        // 非极小尺寸时展示标题、状态标签与目标日期，并随尺寸动态调节字号
+        if (metrics.mode != WidgetSizeCalculator.Mode.TINY) {
+            views.setTextViewText(R.id.widget_title, config.title);
+            views.setTextColor(R.id.widget_title, palette.titleColor);
+            views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, metrics.titleSp);
 
-        if (!compact) {
+            views.setTextViewText(R.id.widget_status, result.statusLabel);
+            views.setTextColor(R.id.widget_status, palette.subTextColor);
+            views.setTextViewTextSize(R.id.widget_status, TypedValue.COMPLEX_UNIT_SP, metrics.subSp);
+
             views.setTextViewText(R.id.widget_date, result.dateText);
             views.setTextColor(R.id.widget_date, palette.subTextColor);
+            views.setTextViewTextSize(R.id.widget_date, TypedValue.COMPLEX_UNIT_SP, metrics.subSp);
         }
 
         // 点击小工具打开该组件的配置页
@@ -198,12 +227,35 @@ public final class WidgetRenderer {
     }
 
     /**
+     * 获取当前桌面上所有尺寸预设（1×1 / 2×1 / 2×2）的已放置小工具 ID。
+     */
+    public static int[] getAllPlacedWidgetIds(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        Class<?>[] providers = new Class<?>[] {
+                CountdownWidgetProvider1x1.class,
+                CountdownWidgetProvider.class,
+                CountdownWidgetProvider2x2.class
+        };
+        List<Integer> all = new ArrayList<>();
+        for (Class<?> cls : providers) {
+            int[] ids = manager.getAppWidgetIds(new ComponentName(context, cls));
+            for (int id : ids) {
+                all.add(id);
+            }
+        }
+        int[] result = new int[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            result[i] = all.get(i);
+        }
+        return result;
+    }
+
+    /**
      * 刷新当前桌面上所有已存在的倒计时小工具。
      */
     public static void updateAllWidgets(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(
-                new android.content.ComponentName(context, CountdownWidgetProvider.class));
+        int[] ids = getAllPlacedWidgetIds(context);
         for (int id : ids) {
             updateWidget(context, manager, id);
         }

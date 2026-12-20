@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    android:versionCode="2"
+    android:versionName="1.1.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -41,7 +41,19 @@
             </intent-filter>
         </activity>
 
-        <!-- 桌面小工具 Provider -->
+        <!-- 桌面小工具 Provider（1×1 / 2×1 / 2×2 三种预设尺寸，拖到桌面后均可自由缩放） -->
+        <receiver
+            android:name=".CountdownWidgetProvider1x1"
+            android:exported="true"
+            android:label="@string/widget_name_1x1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_info_1x1" />
+        </receiver>
+
         <receiver
             android:name=".CountdownWidgetProvider"
             android:exported="true"
@@ -52,6 +64,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/appwidget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".CountdownWidgetProvider2x2"
+            android:exported="true"
+            android:label="@string/widget_name_2x2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_info_2x2" />
         </receiver>
 
         <!-- 跨午夜、时间/时区变化、重启及覆盖安装刷新广播接收器 -->

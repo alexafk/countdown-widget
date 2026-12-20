@@ -1,4 +1,5 @@
 import com.oneplus.countdownwidget.CountdownFormatter;
+import com.oneplus.countdownwidget.WidgetSizeCalculator;
 
 import java.time.LocalDate;
 
@@ -59,7 +60,38 @@ public class CountdownFormatterTest {
         assertEq(fallback, CountdownFormatter.parseDate("bad-date", fallback), "invalid parse fallback");
         assertEq(fallback, CountdownFormatter.parseDate("", fallback), "empty parse fallback");
 
+        // 自适应尺寸模式与字号缩放测试
+        WidgetSizeCalculator.Metrics tinySmall = WidgetSizeCalculator.calculate(40, 40, "12", "天");
+        WidgetSizeCalculator.Metrics tinyNormal = WidgetSizeCalculator.calculate(70, 70, "12", "天");
+        WidgetSizeCalculator.Metrics tinyWideShort = WidgetSizeCalculator.calculate(140, 46, "12", "天");
+        WidgetSizeCalculator.Metrics regular = WidgetSizeCalculator.calculate(160, 72, "12", "天");
+        WidgetSizeCalculator.Metrics large = WidgetSizeCalculator.calculate(180, 180, "12", "天");
+        WidgetSizeCalculator.Metrics huge = WidgetSizeCalculator.calculate(280, 220, "12", "天");
+
+        assertEq(WidgetSizeCalculator.Mode.TINY, tinySmall.mode, "40x40 should be TINY");
+        assertEq(WidgetSizeCalculator.Mode.TINY, tinyNormal.mode, "70x70 should be TINY");
+        assertEq(WidgetSizeCalculator.Mode.TINY, tinyWideShort.mode, "140x46 short bar should be TINY");
+        assertEq(WidgetSizeCalculator.Mode.REGULAR, regular.mode, "160x72 should be REGULAR");
+        assertEq(WidgetSizeCalculator.Mode.LARGE, large.mode, "180x180 should be LARGE");
+        assertEq(WidgetSizeCalculator.Mode.LARGE, huge.mode, "280x220 should be LARGE");
+
+        assertTrue(tinySmall.daysSp < tinyNormal.daysSp, "smaller widget should have smaller font");
+        assertTrue(tinyNormal.daysSp < regular.daysSp, "regular widget should be larger than tiny");
+        assertTrue(regular.daysSp < large.daysSp, "large widget should be larger than regular");
+        assertTrue(large.daysSp < huge.daysSp, "huge widget should be larger than large");
+
+        // 位数更多时字号自动收敛避免溢出
+        WidgetSizeCalculator.Metrics tiny4Digits = WidgetSizeCalculator.calculate(64, 64, "1234", "天");
+        assertTrue(tiny4Digits.daysSp < tinyNormal.daysSp, "4-digit tiny text should shrink");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
+    }
+
+    private static void assertTrue(boolean condition, String name) {
+        if (!condition) {
+            throw new AssertionError(name + ": expected true");
+        }
+        passed++;
     }
 
     private static void assertEq(Object expected, Object actual, String name) {

@@ -48,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:lineSpacingExtra="4dp"
-                android:text="1. 长按 Nova Launcher 桌面空白处，选择“小工具”。\n2. 找到“日历倒计时 (2×1)”并拖到桌面。\n3. 在弹出的设置页选择目标日期与外观，保存即可。\n4. 点击桌面上的小工具可随时重新编辑，长按拖动边框可自由缩放。"
+                android:text="1. 长按 Nova Launcher 桌面空白处，选择“小工具”。\n2. 可选择 1×1、2×1、2×2 三种预设尺寸并拖到桌面。\n3. 拖到桌面后仍可自由调整大小，缩得很小时会自动仅显示“N天”并缩小字体。\n4. 点击桌面上的小工具可随时重新编辑。"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
