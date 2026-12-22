@@ -28,19 +28,22 @@ public class AlarmWidgetProvider extends AppWidgetProvider {
         }
         if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length == 0) {
             ScreenRefreshMonitor.unregisterAll(context);
+            AlarmMonitorService.stop(context);
             AlarmWidgetRenderer.cancelTick(context);
         }
     }
 
     @Override
     public void onEnabled(Context context) {
+        AlarmMonitorService.syncState(context);
         ScreenRefreshMonitor.ensureRegistered(context);
-        AlarmWidgetRenderer.updateAllWidgets(context);
+        AlarmWidgetRenderer.updateAllWidgets(context, false);
     }
 
     @Override
     public void onDisabled(Context context) {
         ScreenRefreshMonitor.unregisterAll(context);
+        AlarmMonitorService.stop(context);
         AlarmWidgetRenderer.cancelTick(context);
     }
 }

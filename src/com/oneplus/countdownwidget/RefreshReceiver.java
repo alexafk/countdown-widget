@@ -16,10 +16,13 @@ public class RefreshReceiver extends BroadcastReceiver {
         }
         String action = intent.getAction();
         if (RefreshScheduler.ACTION_ALARM_REFRESH.equals(action)) {
+            AlarmMonitorService.syncState(context);
             ScreenRefreshMonitor.ensureRegistered(context);
-            // 熄屏时不重绘；若仍有闹钟组件与未来闹钟，重新挂起非唤醒 RTC 等亮屏补发
+            // 熄屏时不重绘
             if (!AlarmWidgetRenderer.isScreenInteractive(context)) {
-                if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0
+                if (AlarmMonitorService.isRunning()) {
+                    AlarmWidgetRenderer.cancelTick(context);
+                } else if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0
                         && AlarmWidgetRenderer.getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
                     AlarmWidgetRenderer.scheduleNextMinuteTick(context);
                 } else {
@@ -31,6 +34,7 @@ public class RefreshReceiver extends BroadcastReceiver {
             return;
         }
         if (Intent.ACTION_USER_PRESENT.equals(action)) {
+            AlarmMonitorService.syncState(context);
             ScreenRefreshMonitor.ensureRegistered(context);
             if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0) {
                 AlarmWidgetRenderer.updateAllWidgets(context, false);
@@ -38,12 +42,16 @@ public class RefreshReceiver extends BroadcastReceiver {
             return;
         }
         if ("android.app.action.NEXT_ALARM_CLOCK_CHANGED".equals(action)) {
+            AlarmMonitorService.syncState(context);
             ScreenRefreshMonitor.ensureRegistered(context);
-            AlarmWidgetRenderer.updateAllWidgets(context, false);
+            if (AlarmWidgetRenderer.isScreenInteractive(context)) {
+                AlarmWidgetRenderer.updateAllWidgets(context, false);
+            }
             return;
         }
         boolean forceFull = "android.intent.action.BOOT_COMPLETED".equals(action)
                 || "android.intent.action.MY_PACKAGE_REPLACED".equals(action);
+        AlarmMonitorService.syncState(context);
         ScreenRefreshMonitor.ensureRegistered(context);
         WidgetRenderer.updateAllWidgets(context, !forceFull);
         AlarmWidgetRenderer.updateAllWidgets(context, !forceFull);

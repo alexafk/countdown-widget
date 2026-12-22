@@ -1,5 +1,6 @@
 package com.oneplus.countdownwidget;
 
+import android.app.AlarmManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -7,9 +8,10 @@ import android.content.IntentFilter;
 import android.os.Build;
 
 /**
- * 动态监听亮屏、解锁、熄屏与亮屏期间的整分钟广播（ACTION_TIME_TICK）：
- * - 亮屏或解锁瞬间：立即刷新所有闹钟小组件，并开启每分钟整点自动刷新；
- * - 熄屏瞬间：立即注销整分钟广播并取消 AlarmManager 定时任务，熄屏零刷新、零耗电。
+ * 动态监听亮屏、解锁、熄屏、系统闹钟变更与亮屏期间的整分钟广播（ACTION_TIME_TICK）：
+ * - 亮屏或解锁瞬间：立即完整刷新所有闹钟小组件，并开启每分钟整点自动刷新；
+ * - 开关或修改闹钟瞬间：立即完整刷新；
+ * - 熄屏瞬间：立即注销整分钟广播，熄屏期间零重绘、零唤醒、零耗电。
  */
 public final class ScreenRefreshMonitor {
 
@@ -26,15 +28,30 @@ public final class ScreenRefreshMonitor {
             if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
                 if (!hasActiveAlarmWidgets(context)) {
                     unregisterAll(context);
+                    AlarmMonitorService.stop(context);
                     AlarmWidgetRenderer.cancelTick(context);
                     return;
                 }
                 registerTimeTick(context);
                 // 亮屏/解锁即刻执行完整刷新，确保 Nova Launcher 100% 同步最新剩余时间
                 AlarmWidgetRenderer.updateAllWidgets(context, false);
+            } else if (AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(action)) {
+                if (!hasActiveAlarmWidgets(context)) {
+                    unregisterAll(context);
+                    AlarmMonitorService.stop(context);
+                    AlarmWidgetRenderer.cancelTick(context);
+                    return;
+                }
+                // 仅在亮屏时立即重绘；熄屏时无需重绘，等下次亮屏瞬间自然会刷新
+                if (AlarmWidgetRenderer.isScreenInteractive(context)) {
+                    AlarmWidgetRenderer.updateAllWidgets(context, false);
+                }
             } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                // 熄屏注销整分钟广播停止重绘，但保留非唤醒 AlarmManager.RTC 兜底（灭屏不唤醒 CPU，亮屏自动补发）
+                // 熄屏彻底注销整分钟广播，熄屏零刷新、零耗电
                 unregisterTimeTick(context);
+                if (AlarmMonitorService.isRunning()) {
+                    AlarmWidgetRenderer.cancelTick(context);
+                }
             }
         }
     };
@@ -51,10 +68,13 @@ public final class ScreenRefreshMonitor {
             }
             if (!hasActiveAlarmWidgets(context)) {
                 unregisterAll(context);
+                AlarmMonitorService.stop(context);
                 AlarmWidgetRenderer.cancelTick(context);
                 return;
             }
-            AlarmWidgetRenderer.updateAllWidgets(context, false);
+            if (AlarmWidgetRenderer.getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
+                AlarmWidgetRenderer.updateAllWidgets(context, false);
+            }
         }
     };
 
@@ -62,7 +82,7 @@ public final class ScreenRefreshMonitor {
     }
 
     /**
-     * 确保监听状态与当前桌面小组件及亮灭屏状态一致。
+     * 确保动态监听状态与当前桌面小组件及亮灭屏状态一致。
      */
     public static synchronized void ensureRegistered(Context context) {
         if (context == null) {
@@ -79,6 +99,7 @@ public final class ScreenRefreshMonitor {
             filter.addAction(Intent.ACTION_SCREEN_ON);
             filter.addAction(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED);
             registerCompat(appCtx, SCREEN_RECEIVER, filter);
             screenReceiverRegistered = true;
         }

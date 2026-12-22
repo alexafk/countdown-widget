@@ -128,6 +128,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AlarmMonitorService.syncState(this);
         refreshWidgetList();
         refreshSharedList();
     }

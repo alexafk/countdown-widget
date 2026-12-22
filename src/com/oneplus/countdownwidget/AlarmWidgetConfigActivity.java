@@ -401,7 +401,8 @@ public class AlarmWidgetConfigActivity extends Activity {
 
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
         AlarmWidgetRenderer.updateWidget(this, manager, appWidgetId);
-        AlarmWidgetRenderer.updateAllWidgets(this);
+        AlarmMonitorService.syncState(this);
+        AlarmWidgetRenderer.updateAllWidgets(this, false);
 
         Intent resultValue = new Intent();
         resultValue.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);

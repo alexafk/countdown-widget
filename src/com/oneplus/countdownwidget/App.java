@@ -11,5 +11,6 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         ScreenRefreshMonitor.ensureRegistered(this);
+        AlarmMonitorService.syncState(this);
     }
 }

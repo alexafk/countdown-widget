@@ -209,22 +209,25 @@ public final class AlarmWidgetRenderer {
         int[] ids = getAllPlacedAlarmWidgetIds(context);
         if (ids.length == 0) {
             ScreenRefreshMonitor.unregisterAll(context);
+            AlarmMonitorService.stop(context);
             cancelTick(context);
             return;
         }
 
-        boolean screenOn = isScreenInteractive(context);
         for (int id : ids) {
             updateWidget(context, manager, id, allowPartial);
         }
 
-        if (getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
-            ScreenRefreshMonitor.ensureRegistered(context);
-            // 始终维持非唤醒 AlarmManager.RTC 兜底：熄屏 Doze 期间不唤醒 CPU、不做重绘，
-            // 仅用于在进程被回收后，下一次亮屏唤醒 CPU 时自动补发拉起刷新
+        AlarmMonitorService.syncState(context);
+        ScreenRefreshMonitor.ensureRegistered(context);
+
+        if (AlarmMonitorService.isRunning()) {
+            // 静默前台监听服务已运行：亮屏期间由 ACTION_TIME_TICK 精确驱动，熄屏彻底零闹钟
+            cancelTick(context);
+        } else if (getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
+            // 服务暂未启动时的降级兜底：非唤醒 RTC 闹钟
             scheduleNextMinuteTick(context);
         } else {
-            ScreenRefreshMonitor.ensureRegistered(context);
             cancelTick(context);
         }
     }

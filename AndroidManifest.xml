@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="22"
-    android:versionName="1.8.3">
+    android:versionCode="23"
+    android:versionName="1.8.4">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 用于抓取公众号文章正文及同步到自建 Memos 服务器 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 仅在存在闹钟小组件时运行极轻量静默监听服务，防止 Android 15 冻结进程导致亮屏不刷新 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:name=".App"
@@ -199,6 +202,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/appwidget_alarm" />
         </receiver>
+
+        <!-- 闹钟小组件亮屏即刻刷新静默监听服务 -->
+        <service
+            android:name=".AlarmMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="home_screen_alarm_widget_screen_on_refresh" />
+        </service>
 
         <!-- 跨午夜、闹钟变化、时间/时区变化、重启及覆盖安装刷新广播接收器 -->
         <receiver
