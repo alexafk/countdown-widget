@@ -120,6 +120,13 @@ public class WeatherWidgetConfigActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        AlarmMonitorService.syncState(this);
+        ScreenRefreshMonitor.ensureRegistered(this);
+    }
+
     private void bindViews() {
         previewCard = findViewById(R.id.weather_preview_card);
         previewDate = findViewById(R.id.preview_weather_date);

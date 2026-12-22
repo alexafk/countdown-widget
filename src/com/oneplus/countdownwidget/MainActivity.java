@@ -12,8 +12,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -45,6 +50,12 @@ public class MainActivity extends Activity {
     private LinearLayout listContainer;
     private TextView emptyHint;
 
+    private View cardRefreshStatus;
+    private TextView txtRefreshStatus;
+    private TextView txtRefreshLog;
+    private Button btnFixRefresh;
+    private Button btnBatterySettings;
+
     private LinearLayout sharedListContainer;
     private TextView sharedEmptyHint;
     private TextView txtReceiveDiag;
@@ -66,6 +77,45 @@ public class MainActivity extends Activity {
 
         listContainer = findViewById(R.id.widget_list_container);
         emptyHint = findViewById(R.id.txt_empty_hint);
+
+        cardRefreshStatus = findViewById(R.id.card_refresh_status);
+        txtRefreshStatus = findViewById(R.id.txt_refresh_status);
+        txtRefreshLog = findViewById(R.id.txt_refresh_log);
+        btnFixRefresh = findViewById(R.id.btn_fix_refresh);
+        btnBatterySettings = findViewById(R.id.btn_battery_settings);
+
+        btnFixRefresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                AlarmMonitorService.syncState(MainActivity.this);
+                ScreenRefreshMonitor.ensureRegistered(MainActivity.this);
+                if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(MainActivity.this).length > 0) {
+                    AlarmWidgetRenderer.updateAllWidgets(MainActivity.this, false, "MANUAL");
+                }
+                Toast.makeText(MainActivity.this, "已触发亮屏服务与闹钟刷新", Toast.LENGTH_SHORT).show();
+                refreshRefreshStatusCard();
+                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isFinishing()) {
+                            refreshRefreshStatusCard();
+                        }
+                    }
+                }, 300L);
+            }
+        });
+        btnBatterySettings.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "无法打开系统应用设置", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
 
         sharedListContainer = findViewById(R.id.shared_list_container);
         sharedEmptyHint = findViewById(R.id.txt_shared_empty);
@@ -129,8 +179,51 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         AlarmMonitorService.syncState(this);
+        ScreenRefreshMonitor.ensureRegistered(this);
         refreshWidgetList();
+        refreshRefreshStatusCard();
         refreshSharedList();
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    refreshRefreshStatusCard();
+                }
+            }
+        }, 300L);
+    }
+
+    private void refreshRefreshStatusCard() {
+        if (cardRefreshStatus == null) {
+            return;
+        }
+        String serviceState = AlarmMonitorService.isRunning()
+                ? "运行中"
+                : (AlarmMonitorService.isStarting() ? "启动中" : "未启动");
+        String fgsErr = RefreshDiagnostics.getLastFgsError(this);
+        if (!fgsErr.isEmpty()) {
+            serviceState += "（" + fgsErr + "）";
+        }
+
+        String listenerState = "屏幕直连="
+                + (ScreenRefreshMonitor.isDisplayListenerRegistered() ? "已注册" : "未注册")
+                + " · 广播="
+                + (ScreenRefreshMonitor.isScreenReceiverRegistered() ? "已注册" : "未注册");
+
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        boolean ignoringBattery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        String batteryState = ignoringBattery ? "无限制（已放行）" : "受限（建议设为允许后台/无限制）";
+
+        txtRefreshStatus.setText(
+                "前台监听服务：" + serviceState + "\n"
+                + "双通道监听：" + listenerState + "\n"
+                + "电池优化状态：" + batteryState
+        );
+
+        String log = RefreshDiagnostics.getEventLog(this);
+        txtRefreshLog.setText(log.isEmpty() ? "最近刷新日志：暂无触发记录" : "最近刷新日志：\n" + log);
+
+        btnBatterySettings.setVisibility(ignoringBattery ? View.GONE : View.VISIBLE);
     }
 
     private void switchTab(int tab) {

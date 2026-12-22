@@ -26,9 +26,9 @@ public class AlarmWidgetProvider extends AppWidgetProvider {
         for (int widgetId : appWidgetIds) {
             WidgetPreferences.delete(context, widgetId);
         }
+        AlarmMonitorService.syncState(context);
+        ScreenRefreshMonitor.ensureRegistered(context);
         if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length == 0) {
-            ScreenRefreshMonitor.unregisterAll(context);
-            AlarmMonitorService.stop(context);
             AlarmWidgetRenderer.cancelTick(context);
         }
     }
@@ -42,8 +42,10 @@ public class AlarmWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onDisabled(Context context) {
-        ScreenRefreshMonitor.unregisterAll(context);
-        AlarmMonitorService.stop(context);
-        AlarmWidgetRenderer.cancelTick(context);
+        AlarmMonitorService.syncState(context);
+        ScreenRefreshMonitor.ensureRegistered(context);
+        if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length == 0) {
+            AlarmWidgetRenderer.cancelTick(context);
+        }
     }
 }

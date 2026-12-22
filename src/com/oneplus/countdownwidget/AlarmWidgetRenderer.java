@@ -201,15 +201,19 @@ public final class AlarmWidgetRenderer {
      * 熄屏时取消所有分钟级定时任务，不唤醒 CPU、不做无效刷新。
      */
     public static void updateAllWidgets(Context context) {
-        updateAllWidgets(context, true);
+        updateAllWidgets(context, true, "AUTO");
     }
 
     public static void updateAllWidgets(Context context, boolean allowPartial) {
+        updateAllWidgets(context, allowPartial, "AUTO");
+    }
+
+    public static void updateAllWidgets(Context context, boolean allowPartial, String triggerSource) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = getAllPlacedAlarmWidgetIds(context);
         if (ids.length == 0) {
-            ScreenRefreshMonitor.unregisterAll(context);
-            AlarmMonitorService.stop(context);
+            AlarmMonitorService.syncState(context);
+            ScreenRefreshMonitor.ensureRegistered(context);
             cancelTick(context);
             return;
         }
@@ -218,13 +222,19 @@ public final class AlarmWidgetRenderer {
             updateWidget(context, manager, id, allowPartial);
         }
 
+        long now = System.currentTimeMillis();
+        long nextAlarm = getNextAlarmTimeMillis(context);
+        AlarmFormatter.Result res = AlarmFormatter.format(now, nextAlarm, ZoneId.systemDefault());
+        RefreshDiagnostics.setLastRenderedAlarmMillis(context, nextAlarm);
+        RefreshDiagnostics.recordEvent(context, triggerSource, "闹钟 -> " + res.displayText + " (" + res.timeLabel + ")");
+
         AlarmMonitorService.syncState(context);
         ScreenRefreshMonitor.ensureRegistered(context);
 
-        if (AlarmMonitorService.isRunning()) {
+        if (AlarmMonitorService.isRunning() || AlarmMonitorService.isStarting()) {
             // 静默前台监听服务已运行：亮屏期间由 ACTION_TIME_TICK 精确驱动，熄屏彻底零闹钟
             cancelTick(context);
-        } else if (getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
+        } else if (nextAlarm > now) {
             // 服务暂未启动时的降级兜底：非唤醒 RTC 闹钟
             scheduleNextMinuteTick(context);
         } else {

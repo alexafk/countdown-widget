@@ -23,9 +23,14 @@ public class AlarmMonitorService extends Service {
     private static final int NOTIFICATION_ID = 20261;
 
     private static volatile boolean running = false;
+    private static volatile boolean starting = false;
 
     public static boolean isRunning() {
         return running;
+    }
+
+    public static boolean isStarting() {
+        return starting;
     }
 
     public static boolean hasMonitoredWidgets(Context context) {
@@ -35,7 +40,7 @@ public class AlarmMonitorService extends Service {
 
     /**
      * 根据桌面是否存在闹钟或时钟天气小组件自动启动或停止服务。
-     * 兼容 Android 12~17 后台启动限制，发生异常时静默降级不崩溃。
+     * 兼容 Android 12~17 后台启动限制，发生异常时记录原因并降级不崩溃。
      */
     public static void syncState(Context context) {
         if (context == null) {
@@ -51,10 +56,12 @@ public class AlarmMonitorService extends Service {
             return;
         }
         Intent intent = new Intent(appCtx, AlarmMonitorService.class);
+        starting = true;
         try {
             appCtx.startForegroundService(intent);
-        } catch (Throwable ignored) {
-            // 某些受限后台上下文（如部分 Android 15 广播）暂不允许拉起 FGS，等待前台交互时自动补拉
+        } catch (Throwable t) {
+            starting = false;
+            RefreshDiagnostics.recordFgsError(appCtx, t);
         }
     }
 
@@ -63,6 +70,7 @@ public class AlarmMonitorService extends Service {
             return;
         }
         Context appCtx = context.getApplicationContext();
+        starting = false;
         try {
             appCtx.stopService(new Intent(appCtx, AlarmMonitorService.class));
         } catch (Throwable ignored) {
@@ -74,6 +82,8 @@ public class AlarmMonitorService extends Service {
         super.onCreate();
         startForegroundCompat();
         running = true;
+        starting = false;
+        RefreshDiagnostics.clearFgsError(this);
         ScreenRefreshMonitor.ensureRegistered(this);
     }
 
@@ -81,19 +91,29 @@ public class AlarmMonitorService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForegroundCompat();
         if (!hasMonitoredWidgets(this)) {
+            running = false;
+            starting = false;
             stopSelf();
             return START_NOT_STICKY;
         }
         running = true;
+        starting = false;
+        RefreshDiagnostics.clearFgsError(this);
+        RefreshDiagnostics.recordEvent(this, "SERVICE", "亮屏监听服务已就绪");
         ScreenRefreshMonitor.ensureRegistered(this);
         // 既然服务已在运行，取消冗余的 AlarmManager 定时闹钟，完全交由亮屏/整分钟广播驱动
         AlarmWidgetRenderer.cancelTick(this);
+        if (AlarmWidgetRenderer.isScreenInteractive(this)
+                && AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
+            AlarmWidgetRenderer.updateAllWidgets(this, false, "SERVICE_START");
+        }
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         running = false;
+        starting = false;
         super.onDestroy();
     }
 

@@ -95,6 +95,11 @@ public class AlarmWidgetConfigActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AlarmMonitorService.syncState(this);
+        ScreenRefreshMonitor.ensureRegistered(this);
+        if (WidgetPreferences.exists(this, appWidgetId)) {
+            AlarmWidgetRenderer.updateAllWidgets(this, false, "CONFIG_OPEN");
+        }
         updatePreview();
     }
 

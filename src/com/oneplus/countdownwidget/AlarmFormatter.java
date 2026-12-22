@@ -94,4 +94,32 @@ public final class AlarmFormatter {
         String displayText = unitText.isEmpty() ? valueText : (valueText + unitText);
         return new Result(true, valueText, unitText, displayText, timeLabel, totalMinutes);
     }
+
+    /**
+     * 将新日志行追加到环形文本缓冲区，最多保留 maxLines 行（纯 Java 实现，便于单元测试）。
+     */
+    public static String appendLogLine(String existing, String newLine, int maxLines) {
+        if (newLine == null || newLine.trim().isEmpty() || maxLines <= 0) {
+            return existing == null ? "" : existing;
+        }
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        if (existing != null && !existing.trim().isEmpty()) {
+            String[] parts = existing.split("\\r?\\n");
+            for (String part : parts) {
+                if (part != null && !part.trim().isEmpty()) {
+                    lines.add(part.trim());
+                }
+            }
+        }
+        lines.add(newLine.trim());
+        int start = Math.max(0, lines.size() - maxLines);
+        StringBuilder sb = new StringBuilder();
+        for (int i = start; i < lines.size(); i++) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(lines.get(i));
+        }
+        return sb.toString();
+    }
 }

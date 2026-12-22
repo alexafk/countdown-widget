@@ -343,6 +343,15 @@ public class CountdownFormatterTest {
         assertEq(false, freshCfg.isStale(t0 + 10 * 60_000L), "10 min should not be stale");
         assertEq(true, freshCfg.isStale(t0 + 31 * 60_000L), "31 min should be stale");
 
+        // 亮屏刷新环形日志缓冲区测试
+        assertEq("", AlarmFormatter.appendLogLine("", "   ", 8), "blank log line ignored");
+        String log1 = AlarmFormatter.appendLogLine("", "10:00:01 [A] one", 3);
+        assertEq("10:00:01 [A] one", log1, "append first log line");
+        String log2 = AlarmFormatter.appendLogLine(log1, "10:00:02 [B] two", 3);
+        String log3 = AlarmFormatter.appendLogLine(log2, "10:00:03 [C] three", 3);
+        String log4 = AlarmFormatter.appendLogLine(log3, "10:00:04 [D] four", 3);
+        assertEq("10:00:02 [B] two\n10:00:03 [C] three\n10:00:04 [D] four", log4, "ring buffer keeps latest 3 lines");
+
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
 

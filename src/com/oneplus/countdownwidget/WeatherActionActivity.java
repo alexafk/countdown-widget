@@ -40,13 +40,16 @@ public class WeatherActionActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AlarmMonitorService.syncState(this);
+        ScreenRefreshMonitor.ensureRegistered(this);
+        if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
+            AlarmWidgetRenderer.updateAllWidgets(this, true, "WIDGET_TAP");
+        }
         String type = getIntent() != null ? getIntent().getStringExtra(EXTRA_ACTION_TYPE) : "";
         if (ACTION_OPEN_CALENDAR.equals(type)) {
             openSystemCalendar();
         } else if (ACTION_OPEN_WEATHER.equals(type)) {
             // 打开系统天气的同时，在后台静默刷新一次小组件天气缓存
-            AlarmMonitorService.syncState(this);
-            ScreenRefreshMonitor.ensureRegistered(this);
             WeatherWidgetRenderer.refreshAllIfStale(this, true);
             openSystemWeather();
         }
