@@ -30,12 +30,11 @@ public final class ScreenRefreshMonitor {
                     return;
                 }
                 registerTimeTick(context);
-                // 亮屏/解锁即刻刷新，复用已有背景 Bitmap
-                AlarmWidgetRenderer.updateAllWidgets(context, true);
+                // 亮屏/解锁即刻执行完整刷新，确保 Nova Launcher 100% 同步最新剩余时间
+                AlarmWidgetRenderer.updateAllWidgets(context, false);
             } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                // 熄屏停止一切分钟级刷新与 AlarmManager 兜底闹钟
+                // 熄屏注销整分钟广播停止重绘，但保留非唤醒 AlarmManager.RTC 兜底（灭屏不唤醒 CPU，亮屏自动补发）
                 unregisterTimeTick(context);
-                AlarmWidgetRenderer.cancelTick(context);
             }
         }
     };
@@ -48,7 +47,6 @@ public final class ScreenRefreshMonitor {
             }
             if (!AlarmWidgetRenderer.isScreenInteractive(context)) {
                 unregisterTimeTick(context);
-                AlarmWidgetRenderer.cancelTick(context);
                 return;
             }
             if (!hasActiveAlarmWidgets(context)) {
@@ -56,7 +54,7 @@ public final class ScreenRefreshMonitor {
                 AlarmWidgetRenderer.cancelTick(context);
                 return;
             }
-            AlarmWidgetRenderer.updateAllWidgets(context, true);
+            AlarmWidgetRenderer.updateAllWidgets(context, false);
         }
     };
 
@@ -88,7 +86,6 @@ public final class ScreenRefreshMonitor {
             registerTimeTick(appCtx);
         } else {
             unregisterTimeTick(appCtx);
-            AlarmWidgetRenderer.cancelTick(appCtx);
         }
     }
 

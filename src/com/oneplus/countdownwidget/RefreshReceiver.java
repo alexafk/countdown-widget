@@ -17,24 +17,29 @@ public class RefreshReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         if (RefreshScheduler.ACTION_ALARM_REFRESH.equals(action)) {
             ScreenRefreshMonitor.ensureRegistered(context);
-            // 熄屏时彻底停止分钟级刷新与闹钟挂起，等下次亮屏/解锁即刻刷新
+            // 熄屏时不重绘；若仍有闹钟组件与未来闹钟，重新挂起非唤醒 RTC 等亮屏补发
             if (!AlarmWidgetRenderer.isScreenInteractive(context)) {
-                AlarmWidgetRenderer.cancelTick(context);
+                if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0
+                        && AlarmWidgetRenderer.getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
+                    AlarmWidgetRenderer.scheduleNextMinuteTick(context);
+                } else {
+                    AlarmWidgetRenderer.cancelTick(context);
+                }
                 return;
             }
-            AlarmWidgetRenderer.updateAllWidgets(context, true);
+            AlarmWidgetRenderer.updateAllWidgets(context, false);
             return;
         }
         if (Intent.ACTION_USER_PRESENT.equals(action)) {
             ScreenRefreshMonitor.ensureRegistered(context);
             if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0) {
-                AlarmWidgetRenderer.updateAllWidgets(context, true);
+                AlarmWidgetRenderer.updateAllWidgets(context, false);
             }
             return;
         }
         if ("android.app.action.NEXT_ALARM_CLOCK_CHANGED".equals(action)) {
             ScreenRefreshMonitor.ensureRegistered(context);
-            AlarmWidgetRenderer.updateAllWidgets(context, true);
+            AlarmWidgetRenderer.updateAllWidgets(context, false);
             return;
         }
         boolean forceFull = "android.intent.action.BOOT_COMPLETED".equals(action)

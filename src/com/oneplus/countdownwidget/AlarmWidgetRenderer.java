@@ -220,30 +220,22 @@ public final class AlarmWidgetRenderer {
 
         if (getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
             ScreenRefreshMonitor.ensureRegistered(context);
-            if (screenOn) {
-                scheduleNextMinuteTick(context);
-            } else {
-                // 熄屏期间不挂起分钟级闹钟，等下次亮屏/解锁时即刻刷新
-                cancelTick(context);
-            }
+            // 始终维持非唤醒 AlarmManager.RTC 兜底：熄屏 Doze 期间不唤醒 CPU、不做重绘，
+            // 仅用于在进程被回收后，下一次亮屏唤醒 CPU 时自动补发拉起刷新
+            scheduleNextMinuteTick(context);
         } else {
-            // 无未来闹钟时仍保留亮屏监听（以备其他应用设置闹钟后响应），仅取消分钟级 tick
             ScreenRefreshMonitor.ensureRegistered(context);
             cancelTick(context);
         }
     }
 
     public static void scheduleNextMinuteTick(Context context) {
-        if (!isScreenInteractive(context)) {
-            cancelTick(context);
-            return;
-        }
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarmManager == null) {
             return;
         }
         long now = System.currentTimeMillis();
-        // 使用非唤醒 AlarmManager.RTC，仅在亮屏时作为 ACTION_TIME_TICK 的兜底（对齐下一个整分钟 + 2 秒）
+        // 非唤醒 AlarmManager.RTC（对齐下一个整分钟 + 2 秒）：熄屏不唤醒 CPU，亮屏即补发
         long nextTick = ((now / 60_000L) + 1L) * 60_000L + 2_000L;
         alarmManager.set(AlarmManager.RTC, nextTick, buildTickIntent(context));
     }
