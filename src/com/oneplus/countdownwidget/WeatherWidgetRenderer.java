@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Bundle;
-import android.provider.AlarmClock;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -96,72 +95,64 @@ public final class WeatherWidgetRenderer {
             views.setImageViewBitmap(R.id.weather_widget_bg, card);
         }
 
-        // 根据宽高与用户字号倍率平滑缩放字号（加大日期和天气字号，减少顶部留白）
+        // 根据宽高与用户字号倍率平滑缩放字号（无时钟布局，加大日期、天气与最高/最低温字号）
         float scale = Math.max(0.6f, Math.min(1.6f, config.fontScalePercent / 100f));
-        float clockBase = clamp(Math.min(widthDp * 0.25f, heightDp * 0.44f), 32f, 58f);
-        float clockSp = clamp(clockBase * scale, 26f, 76f);
-        float dateSp = clamp(clockBase * 0.36f * (0.7f + 0.3f * scale), 14.5f, 22f);
-        float weatherSp = clamp(clockBase * 0.39f * (0.7f + 0.3f * scale), 15.5f, 24f);
-        float detailSp = clamp(weatherSp * 0.88f, 13.5f, 20f);
+        float baseSp = clamp(Math.min(widthDp * 0.11f, heightDp * 0.34f), 19f, 30f);
+        float dateSp = clamp(baseSp * scale, 16f, 40f);
+        float weatherSp = clamp(baseSp * 0.88f * scale, 15f, 36f);
+        float detailSp = clamp(baseSp * 0.80f * scale, 14f, 32f);
 
-        int padH = Math.round(clamp(widthDp * 0.04f, 6f, 14f) * density);
+        int padH = Math.round(clamp(widthDp * 0.03f, 4f, 12f) * density);
         int padTop = palette.transparent ? Math.round(2f * density) : Math.round(8f * density);
         int padBottom = Math.round(4f * density);
         views.setViewPadding(R.id.weather_widget_content, padH, padTop, padH, padBottom);
 
-        int dateColor = palette.transparent ? 0xF2FFFFFF : palette.titleColor;
+        int dateColor = palette.transparent ? palette.valueColor : palette.titleColor;
         int summaryColor = palette.transparent ? 0xFFFFFFFF : palette.titleColor;
         int detailColor = palette.transparent ? 0xE6FFFFFF : palette.subTextColor;
-
-        views.setTextColor(R.id.weather_clock, palette.valueColor);
-        views.setTextViewTextSize(R.id.weather_clock, TypedValue.COMPLEX_UNIT_SP, clockSp);
 
         views.setTextColor(R.id.weather_date, dateColor);
         views.setTextViewTextSize(R.id.weather_date, TypedValue.COMPLEX_UNIT_SP, dateSp);
 
         String summary = WeatherFormatter.formatWeatherSummary(
                 config.cachedTemp, config.cachedWeatherCode, config.cachedIsDay);
-        String detail = WeatherFormatter.formatWeatherDetail(
+        String rangeText = WeatherFormatter.formatHighLowOrCity(
                 config.cityName, config.cachedMinTemp, config.cachedMaxTemp, config.showHighLow);
 
         views.setTextViewText(R.id.weather_summary, WidgetRenderer.applyFont(summary, styleCfg));
         views.setTextColor(R.id.weather_summary, summaryColor);
         views.setTextViewTextSize(R.id.weather_summary, TypedValue.COMPLEX_UNIT_SP, weatherSp);
 
-        // 宽度很窄且未拉到天气时隐藏副行避免拥挤
-        if (widthDp < 150 && !config.hasCachedWeather()) {
-            views.setViewVisibility(R.id.weather_detail, View.GONE);
-        } else {
-            views.setViewVisibility(R.id.weather_detail, View.VISIBLE);
-            views.setTextViewText(R.id.weather_detail, detail);
-            views.setTextColor(R.id.weather_detail, detailColor);
-            views.setTextViewTextSize(R.id.weather_detail, TypedValue.COMPLEX_UNIT_SP, detailSp);
-        }
+        views.setViewVisibility(R.id.weather_detail, View.VISIBLE);
+        views.setTextViewText(R.id.weather_detail, WidgetRenderer.applyFont(rangeText, styleCfg));
+        views.setTextColor(R.id.weather_detail, detailColor);
+        views.setTextViewTextSize(R.id.weather_detail, TypedValue.COMPLEX_UNIT_SP, detailSp);
 
-        // 热区 1：点时间 -> 打开系统时钟/闹钟
-        Intent clockIntent = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
-        clockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent clockPi = PendingIntent.getActivity(
+        // 热区 1：点日期 -> 弹出系统日历
+        Intent calendarIntent = new Intent(context, WeatherActionActivity.class);
+        calendarIntent.putExtra(WeatherActionActivity.EXTRA_ACTION_TYPE, WeatherActionActivity.ACTION_OPEN_CALENDAR);
+        calendarIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent calendarPi = PendingIntent.getActivity(
                 context,
                 REQUEST_CODE_CLOCK_BASE + widgetId,
-                clockIntent,
+                calendarIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        views.setOnClickPendingIntent(R.id.weather_clock, clockPi);
+        views.setOnClickPendingIntent(R.id.weather_date, calendarPi);
 
-        // 热区 2：点天气行 -> 立即手动刷新最新天气
-        Intent refreshIntent = new Intent(context, RefreshReceiver.class);
-        refreshIntent.setAction(RefreshScheduler.ACTION_WEATHER_MANUAL_REFRESH);
-        refreshIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
-        PendingIntent refreshPi = PendingIntent.getBroadcast(
+        // 热区 2：点天气 -> 弹出系统天气（同时后台静默刷新小组件缓存）
+        Intent weatherIntent = new Intent(context, WeatherActionActivity.class);
+        weatherIntent.putExtra(WeatherActionActivity.EXTRA_ACTION_TYPE, WeatherActionActivity.ACTION_OPEN_WEATHER);
+        weatherIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent weatherPi = PendingIntent.getActivity(
                 context,
                 REQUEST_CODE_WEATHER_BASE + widgetId,
-                refreshIntent,
+                weatherIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        views.setOnClickPendingIntent(R.id.weather_info_row, refreshPi);
+        views.setOnClickPendingIntent(R.id.weather_summary, weatherPi);
 
-        // 热区 3：点日期或空白处 -> 打开时钟天气配置页
+        // 热区 3：点最高/最低气温（或空白区域）-> 弹出本组件设置页
         Intent cfgIntent = new Intent(context, WeatherWidgetConfigActivity.class);
         cfgIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
         cfgIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -171,8 +162,8 @@ public final class WeatherWidgetRenderer {
                 cfgIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
+        views.setOnClickPendingIntent(R.id.weather_detail, cfgPi);
         views.setOnClickPendingIntent(R.id.weather_widget_root, cfgPi);
-        views.setOnClickPendingIntent(R.id.weather_date, cfgPi);
 
         manager.updateAppWidget(widgetId, views);
     }

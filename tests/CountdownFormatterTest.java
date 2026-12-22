@@ -334,6 +334,8 @@ public class CountdownFormatterTest {
         assertEq("点击刷新天气", WeatherFormatter.formatWeatherSummary(Double.NaN, -1, true), "unknown summary");
         assertEq("深圳 · 12°/21°", WeatherFormatter.formatWeatherDetail("深圳", 12.2, 20.8, true), "detail with range");
         assertEq("深圳", WeatherFormatter.formatWeatherDetail("深圳", 12.2, 20.8, false), "detail city only");
+        assertEq("12°/21°", WeatherFormatter.formatHighLowOrCity("深圳", 12.2, 20.8, true), "high low range only");
+        assertEq("深圳", WeatherFormatter.formatHighLowOrCity("深圳", Double.NaN, Double.NaN, true), "high low fallback city");
 
         long t0 = 1_700_000_000_000L;
         WeatherConfig freshCfg = new WeatherConfig(1, "深圳", 22.54, 114.05, 3, 50, 4, 100, 0, 30, true,

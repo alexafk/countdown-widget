@@ -150,6 +150,21 @@ public final class WeatherFormatter {
     }
 
     /**
+     * 组装最高/最低温展示文本（作为点击进入设置的独立热区）；
+     * 若开启高低温且数据可用返回如 "7°/14°"，否则回退显示城市名保证始终可点击。
+     */
+    public static String formatHighLowOrCity(String cityName, double minC, double maxC, boolean showHighLow) {
+        String city = (cityName == null || cityName.trim().isEmpty()) ? "设置" : cityName.trim();
+        if (showHighLow) {
+            String range = formatHighLow(minC, maxC);
+            if (!range.isEmpty()) {
+                return range;
+            }
+        }
+        return city;
+    }
+
+    /**
      * 组装天气详情副行，例如："深圳 · 12°/21°" 或仅 "深圳"。
      */
     public static String formatWeatherDetail(String cityName, double minC, double maxC, boolean showHighLow) {

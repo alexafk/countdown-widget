@@ -32,7 +32,6 @@ public class WeatherWidgetConfigActivity extends Activity {
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
 
     private View previewCard;
-    private TextClock previewClock;
     private TextClock previewDate;
     private TextView previewSummary;
     private TextView previewDetail;
@@ -123,7 +122,6 @@ public class WeatherWidgetConfigActivity extends Activity {
 
     private void bindViews() {
         previewCard = findViewById(R.id.weather_preview_card);
-        previewClock = findViewById(R.id.preview_weather_clock);
         previewDate = findViewById(R.id.preview_weather_date);
         previewSummary = findViewById(R.id.preview_weather_summary);
         previewDetail = findViewById(R.id.preview_weather_detail);
@@ -503,16 +501,17 @@ public class WeatherWidgetConfigActivity extends Activity {
         previewCard.setBackground(bg);
 
         float scale = Math.max(0.6f, Math.min(1.6f, selectedFontScale / 100f));
-        previewClock.setTextColor(palette.valueColor);
-        previewClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(54f, 42f * scale));
+        previewDate.setTextColor(palette.transparent ? palette.valueColor : palette.titleColor);
+        previewDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(34f, 22f * scale));
 
-        previewDate.setTextColor(palette.titleColor);
         previewSummary.setText(WeatherFormatter.formatWeatherSummary(previewTemp, previewCode, previewIsDay));
-        previewSummary.setTextColor(palette.titleColor);
+        previewSummary.setTextColor(palette.transparent ? 0xFFFFFFFF : palette.titleColor);
+        previewSummary.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(30f, 18f * scale));
 
-        previewDetail.setText(WeatherFormatter.formatWeatherDetail(
+        previewDetail.setText(WeatherFormatter.formatHighLowOrCity(
                 selectedCity, previewMinT, previewMaxT, selectedHighLow));
-        previewDetail.setTextColor(palette.subTextColor);
+        previewDetail.setTextColor(palette.transparent ? 0xE6FFFFFF : palette.subTextColor);
+        previewDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(26f, 16f * scale));
     }
 
     private void saveAndFinish() {

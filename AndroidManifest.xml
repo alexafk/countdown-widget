@@ -1,12 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="25"
-    android:versionName="1.9.1">
+    android:versionCode="26"
+    android:versionName="1.9.2">
 
     <uses-sdk
         android:minSdkVersion="26"
         android:targetSdkVersion="35" />
+
+    <!-- Android 11+ 包可见性：允许点击桌面组件直接拉起系统日历与系统天气 -->
+    <queries>
+        <package android:name="com.coloros.weather2" />
+        <package android:name="com.coloros.calendar" />
+        <package android:name="com.heytap.weather" />
+        <package android:name="com.oneplus.weather" />
+        <package android:name="com.oneplus.calendar" />
+        <package android:name="com.android.calendar" />
+        <package android:name="com.google.android.calendar" />
+        <package android:name="com.miui.weather2" />
+        <package android:name="com.miui.calendar" />
+        <package android:name="com.huawei.android.totemweather" />
+        <package android:name="com.huawei.calendar" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:host="com.android.calendar" />
+        </intent>
+    </queries>
 
     <!-- 仅用于手机重启后恢复次日零点自动刷新闹钟 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -141,7 +160,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 时钟与实时天气小工具配置页 -->
+        <!-- 日历与实时天气小工具配置页 -->
         <activity
             android:name=".WeatherWidgetConfigActivity"
             android:exported="true"
@@ -151,6 +170,14 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <!-- 无界面点击跳转（弹出系统日历 / 系统天气并后台刷新） -->
+        <activity
+            android:name=".WeatherActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- 桌面小工具 Provider（1×1 / 2×1 / 2×2 三种预设尺寸，拖到桌面后均可自由缩放） -->
         <receiver
