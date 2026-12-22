@@ -51,6 +51,7 @@ public class AlarmMonitorService extends Service {
             stop(appCtx);
             return;
         }
+        WakeBindService.syncRebindIfNeeded(appCtx);
         if (running) {
             ScreenRefreshMonitor.ensureRegistered(appCtx);
             return;

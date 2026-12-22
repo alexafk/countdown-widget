@@ -43,7 +43,7 @@ public class WeatherActionActivity extends Activity {
         AlarmMonitorService.syncState(this);
         ScreenRefreshMonitor.ensureRegistered(this);
         if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
-            AlarmWidgetRenderer.updateAllWidgets(this, true, "WIDGET_TAP");
+            AlarmWidgetRenderer.updateAllWidgets(this, false, "WIDGET_TAP");
         }
         String type = getIntent() != null ? getIntent().getStringExtra(EXTRA_ACTION_TYPE) : "";
         if (ACTION_OPEN_CALENDAR.equals(type)) {

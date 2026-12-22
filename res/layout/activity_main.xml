@@ -145,14 +145,26 @@
                         android:typeface="monospace" />
 
                     <Button
+                        android:id="@+id/btn_wake_bind"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_button_primary"
+                        android:text="开启 ColorOS 亮屏防冻结绑定（必开·零通知读取）"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <Button
                         android:id="@+id/btn_fix_refresh"
                         android:layout_width="match_parent"
                         android:layout_height="38dp"
-                        android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_button_primary"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_button_secondary"
                         android:text="立即拉起服务并刷新闹钟"
                         android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/accent_blue"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 

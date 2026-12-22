@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private View cardRefreshStatus;
     private TextView txtRefreshStatus;
     private TextView txtRefreshLog;
+    private Button btnWakeBind;
     private Button btnFixRefresh;
     private Button btnBatterySettings;
 
@@ -81,8 +82,20 @@ public class MainActivity extends Activity {
         cardRefreshStatus = findViewById(R.id.card_refresh_status);
         txtRefreshStatus = findViewById(R.id.txt_refresh_status);
         txtRefreshLog = findViewById(R.id.txt_refresh_log);
+        btnWakeBind = findViewById(R.id.btn_wake_bind);
         btnFixRefresh = findViewById(R.id.btn_fix_refresh);
         btnBatterySettings = findViewById(R.id.btn_battery_settings);
+
+        btnWakeBind.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    WakeBindService.openSettings(MainActivity.this);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "无法打开系统绑定设置", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
 
         btnFixRefresh.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -107,6 +120,17 @@ public class MainActivity extends Activity {
         btnBatterySettings.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+                if (!ignoring) {
+                    try {
+                        Intent req = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                        req.setData(Uri.parse("package:" + getPackageName()));
+                        startActivity(req);
+                        return;
+                    } catch (Exception ignored) {
+                    }
+                }
                 try {
                     Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                     intent.setData(Uri.parse("package:" + getPackageName()));
@@ -210,12 +234,18 @@ public class MainActivity extends Activity {
                 + " · 广播="
                 + (ScreenRefreshMonitor.isScreenReceiverRegistered() ? "已注册" : "未注册");
 
+        boolean bindEnabled = WakeBindService.isEnabled(this);
+        String bindState = bindEnabled
+                ? (WakeBindService.isConnected() ? "已连接（亮屏内核级自动解冻）" : "已授权（正在连接系统服务…）")
+                : "未开启（ColorOS 锁屏会冻结后台，请点下方按钮开启）";
+
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         boolean ignoringBattery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         String batteryState = ignoringBattery ? "无限制（已放行）" : "受限（建议设为允许后台/无限制）";
 
         txtRefreshStatus.setText(
-                "前台监听服务：" + serviceState + "\n"
+                "ColorOS 防冻结绑定：" + bindState + "\n"
+                + "前台监听服务：" + serviceState + "\n"
                 + "双通道监听：" + listenerState + "\n"
                 + "电池优化状态：" + batteryState
         );
@@ -223,7 +253,15 @@ public class MainActivity extends Activity {
         String log = RefreshDiagnostics.getEventLog(this);
         txtRefreshLog.setText(log.isEmpty() ? "最近刷新日志：暂无触发记录" : "最近刷新日志：\n" + log);
 
-        btnBatterySettings.setVisibility(ignoringBattery ? View.GONE : View.VISIBLE);
+        if (btnWakeBind != null) {
+            btnWakeBind.setText(bindEnabled
+                    ? "ColorOS 亮屏防冻结绑定：已开启（点击可查看）"
+                    : "开启 ColorOS 亮屏防冻结绑定（必开·零通知读取）");
+        }
+        btnBatterySettings.setVisibility(View.VISIBLE);
+        btnBatterySettings.setText(ignoringBattery
+                ? "打开应用详情（确认耗电管理为完全允许后台）"
+                : "一键解除电池限制（必开，防锁屏冻结）");
     }
 
     private void switchTab(int tab) {

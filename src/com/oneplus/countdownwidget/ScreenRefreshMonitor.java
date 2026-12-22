@@ -1,6 +1,7 @@
 package com.oneplus.countdownwidget;
 
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -23,6 +24,8 @@ public final class ScreenRefreshMonitor {
 
     private static final long WAKE_DEBOUNCE_MS = 150L;
     private static final long UNLOCK_SETTLE_DELAY_MS = 600L;
+    private static final long KEYGUARD_POLL_INTERVAL_MS = 400L;
+    private static final int KEYGUARD_POLL_MAX_COUNT = 35;
 
     private static boolean screenReceiverRegistered = false;
     private static boolean timeTickRegistered = false;
@@ -34,6 +37,8 @@ public final class ScreenRefreshMonitor {
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static Runnable pendingSettleRunnable;
     private static Runnable minuteTickRunnable;
+    private static Runnable keyguardPollRunnable;
+    private static int keyguardPollCount = 0;
 
     private static final DisplayManager.DisplayListener DISPLAY_LISTENER =
             new DisplayManager.DisplayListener() {
@@ -154,11 +159,16 @@ public final class ScreenRefreshMonitor {
                 @Override
                 public void run() {
                     if (AlarmWidgetRenderer.isScreenInteractive(appCtx) && hasActiveAlarmWidgets(appCtx)) {
-                        AlarmWidgetRenderer.updateAllWidgets(appCtx, true, source + "+600ms");
+                        AlarmWidgetRenderer.updateAllWidgets(appCtx, false, source + "+600ms");
                     }
                 }
             };
             MAIN_HANDLER.postDelayed(pendingSettleRunnable, UNLOCK_SETTLE_DELAY_MS);
+            if (isKeyguardLocked(appCtx)) {
+                startKeyguardUnlockWatch(appCtx);
+            } else {
+                cancelKeyguardUnlockWatch();
+            }
         }
 
         if (hasActiveWeatherWidgets(appCtx)) {
@@ -168,12 +178,62 @@ public final class ScreenRefreshMonitor {
 
     private static void onScreenSleep(Context context, String source) {
         cancelPendingSettle();
+        cancelKeyguardUnlockWatch();
         cancelInProcessMinuteTick();
         unregisterTimeTick(context);
         RefreshDiagnostics.recordEvent(context, source, "熄屏暂停刷新");
         if (AlarmMonitorService.isRunning() || AlarmMonitorService.isStarting()) {
             AlarmWidgetRenderer.cancelTick(context);
         }
+    }
+
+    private static boolean isKeyguardLocked(Context context) {
+        KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isKeyguardLocked();
+    }
+
+    private static synchronized void startKeyguardUnlockWatch(final Context appCtx) {
+        cancelKeyguardUnlockWatch();
+        keyguardPollCount = 0;
+        keyguardPollRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!AlarmWidgetRenderer.isScreenInteractive(appCtx) || !hasActiveAlarmWidgets(appCtx)) {
+                    cancelKeyguardUnlockWatch();
+                    return;
+                }
+                if (!isKeyguardLocked(appCtx)) {
+                    cancelKeyguardUnlockWatch();
+                    AlarmWidgetRenderer.updateAllWidgets(appCtx, false, "UNLOCK_DIRECT");
+                    cancelPendingSettle();
+                    pendingSettleRunnable = new Runnable() {
+                        @Override
+                        public void run() {
+                            if (AlarmWidgetRenderer.isScreenInteractive(appCtx) && hasActiveAlarmWidgets(appCtx)) {
+                                AlarmWidgetRenderer.updateAllWidgets(appCtx, false, "UNLOCK_SETTLE");
+                            }
+                        }
+                    };
+                    MAIN_HANDLER.postDelayed(pendingSettleRunnable, 400L);
+                    return;
+                }
+                keyguardPollCount++;
+                if (keyguardPollCount < KEYGUARD_POLL_MAX_COUNT) {
+                    MAIN_HANDLER.postDelayed(this, KEYGUARD_POLL_INTERVAL_MS);
+                } else {
+                    cancelKeyguardUnlockWatch();
+                }
+            }
+        };
+        MAIN_HANDLER.postDelayed(keyguardPollRunnable, KEYGUARD_POLL_INTERVAL_MS);
+    }
+
+    private static synchronized void cancelKeyguardUnlockWatch() {
+        if (keyguardPollRunnable != null) {
+            MAIN_HANDLER.removeCallbacks(keyguardPollRunnable);
+            keyguardPollRunnable = null;
+        }
+        keyguardPollCount = 0;
     }
 
     private static void cancelPendingSettle() {
@@ -280,6 +340,7 @@ public final class ScreenRefreshMonitor {
         }
         Context appCtx = context.getApplicationContext();
         cancelPendingSettle();
+        cancelKeyguardUnlockWatch();
         cancelInProcessMinuteTick();
         unregisterTimeTick(appCtx);
         if (displayListenerRegistered) {
