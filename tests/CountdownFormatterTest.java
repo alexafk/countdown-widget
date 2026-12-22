@@ -3,6 +3,8 @@ import com.oneplus.countdownwidget.CountdownFormatter;
 import com.oneplus.countdownwidget.SharedItemParser;
 import com.oneplus.countdownwidget.SphMetaParser;
 import com.oneplus.countdownwidget.WeChatHtmlToMarkdown;
+import com.oneplus.countdownwidget.WeatherConfig;
+import com.oneplus.countdownwidget.WeatherFormatter;
 import com.oneplus.countdownwidget.WidgetSizeCalculator;
 
 import java.time.LocalDate;
@@ -322,6 +324,22 @@ public class CountdownFormatterTest {
         assertEq("http://43.143.1.177:8787/health",
                 SphMetaParser.buildHealthEndpoint("http://43.143.1.177:8787/parse"),
                 "health endpoint from parse");
+
+        // 时钟天气格式化与刷新冷却判断测试
+        assertEq("晴", WeatherFormatter.describeWmoCode(0), "wmo 0 clear");
+        assertEq("雷阵雨", WeatherFormatter.describeWmoCode(95), "wmo 95 thunderstorm");
+        assertEq("☀", WeatherFormatter.iconForWmoCode(0, true), "clear day icon");
+        assertEq("🌙", WeatherFormatter.iconForWmoCode(0, false), "clear night icon");
+        assertEq("☀ 晴 18°", WeatherFormatter.formatWeatherSummary(17.6, 0, true), "summary format");
+        assertEq("点击刷新天气", WeatherFormatter.formatWeatherSummary(Double.NaN, -1, true), "unknown summary");
+        assertEq("深圳 · 12°/21°", WeatherFormatter.formatWeatherDetail("深圳", 12.2, 20.8, true), "detail with range");
+        assertEq("深圳", WeatherFormatter.formatWeatherDetail("深圳", 12.2, 20.8, false), "detail city only");
+
+        long t0 = 1_700_000_000_000L;
+        WeatherConfig freshCfg = new WeatherConfig(1, "深圳", 22.54, 114.05, 3, 50, 4, 100, 0, 30, true,
+                18.0, 0, true, 12.0, 21.0, t0);
+        assertEq(false, freshCfg.isStale(t0 + 10 * 60_000L), "10 min should not be stale");
+        assertEq(true, freshCfg.isStale(t0 + 31 * 60_000L), "31 min should be stale");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }

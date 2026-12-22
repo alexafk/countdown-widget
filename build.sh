@@ -50,6 +50,9 @@ javac -encoding UTF-8 -d "$TEST_CLASSES_DIR" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/SharedItemParser.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/WeChatHtmlToMarkdown.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/SphMetaParser.java" \
+  "$ROOT_DIR/src/com/oneplus/countdownwidget/WeatherFormatter.java" \
+  "$ROOT_DIR/src/com/oneplus/countdownwidget/WidgetConfig.java" \
+  "$ROOT_DIR/src/com/oneplus/countdownwidget/WeatherConfig.java" \
   "$ROOT_DIR/tests/CountdownFormatterTest.java"
 java -cp "$TEST_CLASSES_DIR" CountdownFormatterTest
 

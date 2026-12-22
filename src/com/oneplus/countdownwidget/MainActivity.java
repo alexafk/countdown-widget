@@ -163,8 +163,9 @@ public class MainActivity extends Activity {
         listContainer.removeAllViews();
         int[] countdownIds = WidgetRenderer.getAllPlacedWidgetIds(this);
         int[] alarmIds = AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this);
+        int[] weatherIds = WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(this);
 
-        if (countdownIds.length == 0 && alarmIds.length == 0) {
+        if (countdownIds.length == 0 && alarmIds.length == 0 && weatherIds.length == 0) {
             emptyHint.setVisibility(View.VISIBLE);
             return;
         }
@@ -195,6 +196,18 @@ public class MainActivity extends Activity {
                     "闹钟 · " + alarmResult.timeLabel,
                     alarmResult.displayText,
                     AlarmWidgetConfigActivity.class, widgetId);
+        }
+
+        for (final int widgetId : weatherIds) {
+            WeatherConfig wcfg = WeatherPreferences.load(this, widgetId);
+            String summary = WeatherFormatter.formatWeatherSummary(
+                    wcfg.cachedTemp, wcfg.cachedWeatherCode, wcfg.cachedIsDay);
+            String detail = WeatherFormatter.formatWeatherDetail(
+                    wcfg.cityName, wcfg.cachedMinTemp, wcfg.cachedMaxTemp, wcfg.showHighLow);
+            addWidgetRow(density, wcfg.toStyleConfig(), "时钟天气 · " + wcfg.cityName,
+                    detail + " · 每" + wcfg.refreshIntervalMinutes + "分钟亮屏刷新",
+                    summary,
+                    WeatherWidgetConfigActivity.class, widgetId);
         }
     }
 

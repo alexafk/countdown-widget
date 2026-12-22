@@ -28,17 +28,21 @@ public class AlarmMonitorService extends Service {
         return running;
     }
 
+    public static boolean hasMonitoredWidgets(Context context) {
+        return AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0
+                || WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(context).length > 0;
+    }
+
     /**
-     * 根据桌面是否存在闹钟小组件自动启动或停止服务。
-     * 兼容 Android 12~15 后台启动限制，发生异常时静默降级不崩溃。
+     * 根据桌面是否存在闹钟或时钟天气小组件自动启动或停止服务。
+     * 兼容 Android 12~17 后台启动限制，发生异常时静默降级不崩溃。
      */
     public static void syncState(Context context) {
         if (context == null) {
             return;
         }
         Context appCtx = context.getApplicationContext();
-        boolean hasAlarmWidgets = AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(appCtx).length > 0;
-        if (!hasAlarmWidgets) {
+        if (!hasMonitoredWidgets(appCtx)) {
             stop(appCtx);
             return;
         }
@@ -76,7 +80,7 @@ public class AlarmMonitorService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForegroundCompat();
-        if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length == 0) {
+        if (!hasMonitoredWidgets(this)) {
             stopSelf();
             return START_NOT_STICKY;
         }

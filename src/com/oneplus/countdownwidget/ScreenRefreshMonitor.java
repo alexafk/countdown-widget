@@ -26,28 +26,32 @@ public final class ScreenRefreshMonitor {
             }
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
-                if (!hasActiveAlarmWidgets(context)) {
+                if (!hasMonitoredWidgets(context)) {
                     unregisterAll(context);
                     AlarmMonitorService.stop(context);
                     AlarmWidgetRenderer.cancelTick(context);
                     return;
                 }
                 registerTimeTick(context);
-                // 亮屏/解锁即刻执行完整刷新，确保 Nova Launcher 100% 同步最新剩余时间
-                AlarmWidgetRenderer.updateAllWidgets(context, false);
+                // 亮屏/解锁即刻刷新闹钟，并按冷却间隔自动静默更新天气
+                if (hasActiveAlarmWidgets(context)) {
+                    AlarmWidgetRenderer.updateAllWidgets(context, false);
+                }
+                if (hasActiveWeatherWidgets(context)) {
+                    WeatherWidgetRenderer.refreshAllIfStale(context, false);
+                }
             } else if (AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(action)) {
-                if (!hasActiveAlarmWidgets(context)) {
+                if (!hasMonitoredWidgets(context)) {
                     unregisterAll(context);
                     AlarmMonitorService.stop(context);
                     AlarmWidgetRenderer.cancelTick(context);
                     return;
                 }
-                // 仅在亮屏时立即重绘；熄屏时无需重绘，等下次亮屏瞬间自然会刷新
-                if (AlarmWidgetRenderer.isScreenInteractive(context)) {
+                if (hasActiveAlarmWidgets(context) && AlarmWidgetRenderer.isScreenInteractive(context)) {
                     AlarmWidgetRenderer.updateAllWidgets(context, false);
                 }
             } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                // 熄屏彻底注销整分钟广播，熄屏零刷新、零耗电
+                // 熄屏彻底注销整分钟广播，熄屏零刷新、零网络请求、零耗电
                 unregisterTimeTick(context);
                 if (AlarmMonitorService.isRunning()) {
                     AlarmWidgetRenderer.cancelTick(context);
@@ -66,14 +70,18 @@ public final class ScreenRefreshMonitor {
                 unregisterTimeTick(context);
                 return;
             }
-            if (!hasActiveAlarmWidgets(context)) {
+            if (!hasMonitoredWidgets(context)) {
                 unregisterAll(context);
                 AlarmMonitorService.stop(context);
                 AlarmWidgetRenderer.cancelTick(context);
                 return;
             }
-            if (AlarmWidgetRenderer.getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
+            if (hasActiveAlarmWidgets(context)
+                    && AlarmWidgetRenderer.getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
                 AlarmWidgetRenderer.updateAllWidgets(context, false);
+            }
+            if (hasActiveWeatherWidgets(context)) {
+                WeatherWidgetRenderer.refreshAllIfStale(context, false);
             }
         }
     };
@@ -89,7 +97,7 @@ public final class ScreenRefreshMonitor {
             return;
         }
         Context appCtx = context.getApplicationContext();
-        if (!hasActiveAlarmWidgets(appCtx)) {
+        if (!hasMonitoredWidgets(appCtx)) {
             unregisterAll(appCtx);
             AlarmWidgetRenderer.cancelTick(appCtx);
             return;
@@ -157,5 +165,13 @@ public final class ScreenRefreshMonitor {
 
     private static boolean hasActiveAlarmWidgets(Context context) {
         return AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0;
+    }
+
+    private static boolean hasActiveWeatherWidgets(Context context) {
+        return WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(context).length > 0;
+    }
+
+    private static boolean hasMonitoredWidgets(Context context) {
+        return hasActiveAlarmWidgets(context) || hasActiveWeatherWidgets(context);
     }
 }

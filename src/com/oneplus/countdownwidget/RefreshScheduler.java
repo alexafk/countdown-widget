@@ -18,6 +18,8 @@ public final class RefreshScheduler {
             "com.oneplus.countdownwidget.ACTION_MIDNIGHT_REFRESH";
     public static final String ACTION_ALARM_REFRESH =
             "com.oneplus.countdownwidget.ACTION_ALARM_REFRESH";
+    public static final String ACTION_WEATHER_MANUAL_REFRESH =
+            "com.oneplus.countdownwidget.ACTION_WEATHER_MANUAL_REFRESH";
     private static final int REQUEST_CODE_MIDNIGHT = 10086;
 
     private RefreshScheduler() {

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="23"
-    android:versionName="1.8.4">
+    android:versionCode="24"
+    android:versionName="1.9.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -141,6 +141,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 时钟与实时天气小工具配置页 -->
+        <activity
+            android:name=".WeatherWidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/AppTheme"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- 桌面小工具 Provider（1×1 / 2×1 / 2×2 三种预设尺寸，拖到桌面后均可自由缩放） -->
         <receiver
             android:name=".CountdownWidgetProvider1x1"
@@ -203,6 +214,31 @@
                 android:resource="@xml/appwidget_alarm" />
         </receiver>
 
+        <!-- 时钟天气小工具 Provider（4×2 / 2×2 预设，拖到桌面后均可自由缩放） -->
+        <receiver
+            android:name=".WeatherWidgetProvider"
+            android:exported="true"
+            android:label="@string/weather_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_weather" />
+        </receiver>
+
+        <receiver
+            android:name=".WeatherWidgetProvider2x2"
+            android:exported="true"
+            android:label="@string/weather_widget_name_2x2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_weather_2x2" />
+        </receiver>
+
         <!-- 闹钟小组件亮屏即刻刷新静默监听服务 -->
         <service
             android:name=".AlarmMonitorService"
@@ -220,6 +256,7 @@
             <intent-filter>
                 <action android:name="com.oneplus.countdownwidget.ACTION_MIDNIGHT_REFRESH" />
                 <action android:name="com.oneplus.countdownwidget.ACTION_ALARM_REFRESH" />
+                <action android:name="com.oneplus.countdownwidget.ACTION_WEATHER_MANUAL_REFRESH" />
                 <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
                 <action android:name="android.intent.action.USER_PRESENT" />
                 <action android:name="android.intent.action.DATE_CHANGED" />

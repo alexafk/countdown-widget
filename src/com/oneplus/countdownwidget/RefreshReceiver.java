@@ -3,6 +3,7 @@ package com.oneplus.countdownwidget;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.widget.Toast;
 
 /**
  * 接收跨午夜、闹钟变化、日期变化、手动改时间、时区切换、开机及覆盖安装广播，刷新所有小工具。
@@ -15,6 +16,13 @@ public class RefreshReceiver extends BroadcastReceiver {
             return;
         }
         String action = intent.getAction();
+        if (RefreshScheduler.ACTION_WEATHER_MANUAL_REFRESH.equals(action)) {
+            AlarmMonitorService.syncState(context);
+            ScreenRefreshMonitor.ensureRegistered(context);
+            Toast.makeText(context, "正在刷新天气…", Toast.LENGTH_SHORT).show();
+            WeatherWidgetRenderer.refreshAllIfStale(context, true);
+            return;
+        }
         if (RefreshScheduler.ACTION_ALARM_REFRESH.equals(action)) {
             AlarmMonitorService.syncState(context);
             ScreenRefreshMonitor.ensureRegistered(context);
@@ -55,5 +63,9 @@ public class RefreshReceiver extends BroadcastReceiver {
         ScreenRefreshMonitor.ensureRegistered(context);
         WidgetRenderer.updateAllWidgets(context, !forceFull);
         AlarmWidgetRenderer.updateAllWidgets(context, !forceFull);
+        WeatherWidgetRenderer.renderAllFromCache(context);
+        if (AlarmWidgetRenderer.isScreenInteractive(context)) {
+            WeatherWidgetRenderer.refreshAllIfStale(context, false);
+        }
     }
 }

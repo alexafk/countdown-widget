@@ -45,6 +45,9 @@ $testSources = @(
     "$RootDir\src\com\oneplus\countdownwidget\SharedItemParser.java",
     "$RootDir\src\com\oneplus\countdownwidget\WeChatHtmlToMarkdown.java",
     "$RootDir\src\com\oneplus\countdownwidget\SphMetaParser.java",
+    "$RootDir\src\com\oneplus\countdownwidget\WeatherFormatter.java",
+    "$RootDir\src\com\oneplus\countdownwidget\WidgetConfig.java",
+    "$RootDir\src\com\oneplus\countdownwidget\WeatherConfig.java",
     "$RootDir\tests\CountdownFormatterTest.java"
 )
 & $Javac -encoding UTF-8 -d $TestClassesDir $testSources
