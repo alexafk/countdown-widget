@@ -96,22 +96,27 @@ public final class WeatherWidgetRenderer {
             views.setImageViewBitmap(R.id.weather_widget_bg, card);
         }
 
-        // 根据宽高与用户字号倍率平滑缩放字号
+        // 根据宽高与用户字号倍率平滑缩放字号（加大日期和天气字号，减少顶部留白）
         float scale = Math.max(0.6f, Math.min(1.6f, config.fontScalePercent / 100f));
-        float clockBase = clamp(Math.min(widthDp * 0.24f, heightDp * 0.42f), 30f, 58f);
-        float clockSp = clamp(clockBase * scale, 24f, 76f);
-        float dateSp = clamp(clockBase * 0.28f * (0.7f + 0.3f * scale), 10.5f, 18f);
-        float weatherSp = clamp(clockBase * 0.31f * (0.7f + 0.3f * scale), 11f, 20f);
-        float detailSp = clamp(weatherSp * 0.86f, 10f, 16f);
+        float clockBase = clamp(Math.min(widthDp * 0.25f, heightDp * 0.44f), 32f, 58f);
+        float clockSp = clamp(clockBase * scale, 26f, 76f);
+        float dateSp = clamp(clockBase * 0.36f * (0.7f + 0.3f * scale), 14.5f, 22f);
+        float weatherSp = clamp(clockBase * 0.39f * (0.7f + 0.3f * scale), 15.5f, 24f);
+        float detailSp = clamp(weatherSp * 0.88f, 13.5f, 20f);
 
-        int padH = Math.round(clamp(widthDp * 0.06f, 8f, 18f) * density);
-        int padV = Math.round(clamp(heightDp * 0.06f, 4f, 12f) * density);
-        views.setViewPadding(R.id.weather_widget_content, padH, padV, padH, padV);
+        int padH = Math.round(clamp(widthDp * 0.04f, 6f, 14f) * density);
+        int padTop = palette.transparent ? Math.round(2f * density) : Math.round(8f * density);
+        int padBottom = Math.round(4f * density);
+        views.setViewPadding(R.id.weather_widget_content, padH, padTop, padH, padBottom);
+
+        int dateColor = palette.transparent ? 0xF2FFFFFF : palette.titleColor;
+        int summaryColor = palette.transparent ? 0xFFFFFFFF : palette.titleColor;
+        int detailColor = palette.transparent ? 0xE6FFFFFF : palette.subTextColor;
 
         views.setTextColor(R.id.weather_clock, palette.valueColor);
         views.setTextViewTextSize(R.id.weather_clock, TypedValue.COMPLEX_UNIT_SP, clockSp);
 
-        views.setTextColor(R.id.weather_date, palette.titleColor);
+        views.setTextColor(R.id.weather_date, dateColor);
         views.setTextViewTextSize(R.id.weather_date, TypedValue.COMPLEX_UNIT_SP, dateSp);
 
         String summary = WeatherFormatter.formatWeatherSummary(
@@ -120,7 +125,7 @@ public final class WeatherWidgetRenderer {
                 config.cityName, config.cachedMinTemp, config.cachedMaxTemp, config.showHighLow);
 
         views.setTextViewText(R.id.weather_summary, WidgetRenderer.applyFont(summary, styleCfg));
-        views.setTextColor(R.id.weather_summary, palette.titleColor);
+        views.setTextColor(R.id.weather_summary, summaryColor);
         views.setTextViewTextSize(R.id.weather_summary, TypedValue.COMPLEX_UNIT_SP, weatherSp);
 
         // 宽度很窄且未拉到天气时隐藏副行避免拥挤
@@ -129,7 +134,7 @@ public final class WeatherWidgetRenderer {
         } else {
             views.setViewVisibility(R.id.weather_detail, View.VISIBLE);
             views.setTextViewText(R.id.weather_detail, detail);
-            views.setTextColor(R.id.weather_detail, palette.subTextColor);
+            views.setTextColor(R.id.weather_detail, detailColor);
             views.setTextViewTextSize(R.id.weather_detail, TypedValue.COMPLEX_UNIT_SP, detailSp);
         }
 
