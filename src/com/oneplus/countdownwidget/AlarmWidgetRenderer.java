@@ -196,8 +196,9 @@ public final class AlarmWidgetRenderer {
     }
 
     /**
-     * 刷新所有“下一个闹钟”小工具并安排下一次非唤醒分钟级刷新。
-     * 仅在屏幕点亮且 allowPartial 为 true 时跳过背景重绘，熄屏时不强制唤醒 CPU。
+     * 刷新所有“下一个闹钟”小工具。
+     * 亮屏时即刻更新并维持动态亮屏/整分钟监听（同时挂起非唤醒 RTC 闹钟作为进程被回收时的兜底）；
+     * 熄屏时取消所有分钟级定时任务，不唤醒 CPU、不做无效刷新。
      */
     public static void updateAllWidgets(Context context) {
         updateAllWidgets(context, true);
@@ -206,24 +207,43 @@ public final class AlarmWidgetRenderer {
     public static void updateAllWidgets(Context context, boolean allowPartial) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = getAllPlacedAlarmWidgetIds(context);
+        if (ids.length == 0) {
+            ScreenRefreshMonitor.unregisterAll(context);
+            cancelTick(context);
+            return;
+        }
+
+        boolean screenOn = isScreenInteractive(context);
         for (int id : ids) {
             updateWidget(context, manager, id, allowPartial);
         }
-        if (ids.length > 0 && getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
-            scheduleNextMinuteTick(context);
+
+        if (getNextAlarmTimeMillis(context) > System.currentTimeMillis()) {
+            ScreenRefreshMonitor.ensureRegistered(context);
+            if (screenOn) {
+                scheduleNextMinuteTick(context);
+            } else {
+                // 熄屏期间不挂起分钟级闹钟，等下次亮屏/解锁时即刻刷新
+                cancelTick(context);
+            }
         } else {
+            // 无未来闹钟时仍保留亮屏监听（以备其他应用设置闹钟后响应），仅取消分钟级 tick
+            ScreenRefreshMonitor.ensureRegistered(context);
             cancelTick(context);
         }
     }
 
     public static void scheduleNextMinuteTick(Context context) {
+        if (!isScreenInteractive(context)) {
+            cancelTick(context);
+            return;
+        }
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarmManager == null) {
             return;
         }
         long now = System.currentTimeMillis();
-        // 使用非唤醒 AlarmManager.RTC（而非 setAndAllowWhileIdle）：
-        // 亮屏时对齐下一个整分钟 + 2 秒平滑更新；熄屏 Doze 期间不会唤醒 CPU，亮屏后自动补发。
+        // 使用非唤醒 AlarmManager.RTC，仅在亮屏时作为 ACTION_TIME_TICK 的兜底（对齐下一个整分钟 + 2 秒）
         long nextTick = ((now / 60_000L) + 1L) * 60_000L + 2_000L;
         alarmManager.set(AlarmManager.RTC, nextTick, buildTickIntent(context));
     }

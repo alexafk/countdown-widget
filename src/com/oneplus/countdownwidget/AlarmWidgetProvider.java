@@ -27,17 +27,20 @@ public class AlarmWidgetProvider extends AppWidgetProvider {
             WidgetPreferences.delete(context, widgetId);
         }
         if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length == 0) {
+            ScreenRefreshMonitor.unregisterAll(context);
             AlarmWidgetRenderer.cancelTick(context);
         }
     }
 
     @Override
     public void onEnabled(Context context) {
+        ScreenRefreshMonitor.ensureRegistered(context);
         AlarmWidgetRenderer.updateAllWidgets(context);
     }
 
     @Override
     public void onDisabled(Context context) {
+        ScreenRefreshMonitor.unregisterAll(context);
         AlarmWidgetRenderer.cancelTick(context);
     }
 }
