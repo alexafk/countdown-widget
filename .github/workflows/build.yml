@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,9 +40,28 @@ jobs:
           chmod +x build.sh
           ./build.sh
 
+      - name: Publish APK to GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION_NAME="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -n 1)"
+          TAG="v${VERSION_NAME:-latest}"
+          echo "Publishing release tag: $TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/countdown-widget-debug.apk --clobber
+          else
+            gh release create "$TAG" build/countdown-widget-debug.apk \
+              --title "B倒计时 $TAG" \
+              --notes "GitHub Actions 自动构建产物 ($TAG)" \
+              --latest
+          fi
+
       - name: Upload APK artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: countdown-widget-apk
           path: build/countdown-widget-debug.apk
+          retention-days: 1
           if-no-files-found: error
