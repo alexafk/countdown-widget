@@ -3,6 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/window_bg"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <LinearLayout
@@ -17,7 +18,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="B倒计时"
+            android:text="1倒计时"
             android:textColor="@color/text_primary"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -102,7 +103,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="4dp"
-                        android:text="1. 长按 Nova Launcher 桌面空白处，选择“小工具”。\n2. 可选择日历倒计时 (1×1 / 2×1 / 2×2) 与下一个闹钟 (1×1 / 2×1)。\n3. 拖到桌面后仍可自由调整大小，缩得很小时会自动精简显示并缩小字体。\n4. 点击桌面上的小工具可随时重新编辑。"
+                        android:text="1. 长按 Nova Launcher 桌面空白处，选择“小工具”。\n2. 可选择日历倒计时 (1×1)、下一个闹钟 (1×1) 与日历天气 (2×1)。\n3. 拖到桌面后仍可自由调整大小，缩得很小时会自动精简显示并缩小字体。\n4. 点击桌面上的小工具可随时重新编辑。"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -225,7 +226,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="如何转发微信内容到 B倒计时"
+                        android:text="如何转发微信内容到 1倒计时"
                         android:textColor="@color/text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -235,7 +236,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:lineSpacingExtra="3dp"
-                        android:text="• 微信转发聊天记录 .zip → 用其他应用打开/分享到“B倒计时”，自动解析里面的“聊天记录.txt”，仅提取并保存公众号与视频号链接（自动忽略图片和视频，不占存储）。\n• 也可直接复制链接后点下方按钮一键导入。"
+                        android:text="• 微信转发聊天记录 .zip → 用其他应用打开/分享到“1倒计时”，自动解析里面的“聊天记录.txt”，仅提取并保存公众号与视频号链接（自动忽略图片和视频，不占存储）。\n• 也可直接复制链接后点下方按钮一键导入。"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
 

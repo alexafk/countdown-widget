@@ -173,13 +173,12 @@ public final class AlarmWidgetRenderer {
     }
 
     /**
-     * 获取当前桌面上所有“下一个闹钟”小工具 ID（1×1 与 2×1）。
+     * 获取当前桌面上所有“下一个闹钟”小工具 ID（仅 1×1）。
      */
     public static int[] getAllPlacedAlarmWidgetIds(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         Class<?>[] providers = new Class<?>[] {
-                AlarmWidgetProvider1x1.class,
-                AlarmWidgetProvider.class
+                AlarmWidgetProvider1x1.class
         };
         List<Integer> all = new ArrayList<>();
         for (Class<?> cls : providers) {

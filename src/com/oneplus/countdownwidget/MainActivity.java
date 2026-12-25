@@ -741,7 +741,7 @@ public class MainActivity extends Activity {
     private void copyText(String value) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("B倒计时", value));
+            cm.setPrimaryClip(ClipData.newPlainText("1倒计时", value));
             Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show();
         }
     }

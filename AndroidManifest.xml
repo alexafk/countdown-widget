@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="29"
-    android:versionName="1.9.5">
+    android:versionCode="30"
+    android:versionName="1.9.6">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -180,7 +180,7 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- 桌面小工具 Provider（1×1 / 2×1 / 2×2 三种预设尺寸，拖到桌面后均可自由缩放） -->
+        <!-- 桌面小工具 Provider（仅保留 1×1 预设，拖到桌面后可自由缩放） -->
         <receiver
             android:name=".CountdownWidgetProvider1x1"
             android:exported="true"
@@ -193,31 +193,7 @@
                 android:resource="@xml/appwidget_info_1x1" />
         </receiver>
 
-        <receiver
-            android:name=".CountdownWidgetProvider"
-            android:exported="true"
-            android:label="@string/widget_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/appwidget_info" />
-        </receiver>
-
-        <receiver
-            android:name=".CountdownWidgetProvider2x2"
-            android:exported="true"
-            android:label="@string/widget_name_2x2">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/appwidget_info_2x2" />
-        </receiver>
-
-        <!-- 下一个闹钟小工具 Provider（1×1 / 2×1 预设，拖到桌面后均可自由缩放） -->
+        <!-- 下一个闹钟小工具 Provider（仅保留 1×1 预设，拖到桌面后可自由缩放） -->
         <receiver
             android:name=".AlarmWidgetProvider1x1"
             android:exported="true"
@@ -230,31 +206,7 @@
                 android:resource="@xml/appwidget_alarm_1x1" />
         </receiver>
 
-        <receiver
-            android:name=".AlarmWidgetProvider"
-            android:exported="true"
-            android:label="@string/alarm_widget_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/appwidget_alarm" />
-        </receiver>
-
-        <!-- 时钟天气小工具 Provider（4×2 / 2×2 预设，拖到桌面后均可自由缩放） -->
-        <receiver
-            android:name=".WeatherWidgetProvider"
-            android:exported="true"
-            android:label="@string/weather_widget_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/appwidget_weather" />
-        </receiver>
-
+        <!-- 日历天气小工具 Provider（仅保留 2×1 预设，拖到桌面后可自由缩放） -->
         <receiver
             android:name=".WeatherWidgetProvider2x2"
             android:exported="true"
@@ -281,7 +233,7 @@
         <service
             android:name=".WakeBindService"
             android:exported="true"
-            android:label="B倒计时 · 亮屏防冻结绑定"
+            android:label="1倒计时 · 亮屏防冻结绑定"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

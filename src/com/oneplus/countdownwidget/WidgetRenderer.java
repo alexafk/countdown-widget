@@ -280,14 +280,12 @@ public final class WidgetRenderer {
     }
 
     /**
-     * 获取当前桌面上所有尺寸预设（1×1 / 2×1 / 2×2）的已放置小工具 ID。
+     * 获取当前桌面上所有已放置的倒计时小工具 ID（仅 1×1）。
      */
     public static int[] getAllPlacedWidgetIds(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         Class<?>[] providers = new Class<?>[] {
-                CountdownWidgetProvider1x1.class,
-                CountdownWidgetProvider.class,
-                CountdownWidgetProvider2x2.class
+                CountdownWidgetProvider1x1.class
         };
         List<Integer> all = new ArrayList<>();
         for (Class<?> cls : providers) {

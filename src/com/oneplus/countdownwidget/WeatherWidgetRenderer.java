@@ -38,7 +38,6 @@ public final class WeatherWidgetRenderer {
     public static int[] getAllPlacedWeatherWidgetIds(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         Class<?>[] providers = new Class<?>[] {
-                WeatherWidgetProvider.class,
                 WeatherWidgetProvider2x2.class
         };
         List<Integer> all = new ArrayList<>();

@@ -101,6 +101,7 @@ public class SharePreviewActivity extends Activity {
         closeBtn.setBackgroundColor(0x66000000);
         int pad = Math.round(14 * getResources().getDisplayMetrics().density);
         closeBtn.setPadding(pad, pad, pad, pad);
+        closeBtn.setFitsSystemWindows(true);
         closeBtn.setSingleLine(true);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,

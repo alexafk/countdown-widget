@@ -137,7 +137,7 @@ public class AlarmMonitorService extends Service {
 
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle("B倒计时 · 亮屏刷新已启用")
+                .setContentTitle("1倒计时 · 亮屏刷新已启用")
                 .setContentText("熄屏零耗电，亮屏即刻更新闹钟时间（长按可隐藏此通知）")
                 .setOngoing(true)
                 .setShowWhen(false)
