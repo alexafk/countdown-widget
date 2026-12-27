@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -450,6 +451,8 @@ public class GeelyConfigActivity extends Activity {
         ws.setDomStorageEnabled(true);
         ws.setLoadWithOverviewMode(true);
         ws.setUseWideViewPort(true);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient());
         webView.addJavascriptInterface(new Object() {
             @JavascriptInterface
@@ -480,14 +483,25 @@ public class GeelyConfigActivity extends Activity {
                 + "min-height:300px;background:#fff;font-family:sans-serif;}</style>"
                 + "<script src='https://captcha4.geely.com/www/gt4.js'></script></head>"
                 + "<body><div id='cap'>加载滑块中…</div><script>"
+                + "(function(){"
+                + "var initFn=(typeof window.initGeetest==='function')?window.initGeetest:"
+                + "((typeof window.initGeetest4==='function')?window.initGeetest4:null);"
+                + "if(!initFn){AndroidBridge.onError('SDK未加载（initGeetest/initGeetest4均未定义）');return;}"
                 + "try{"
-                + "initGeetest4({captchaId:'" + GeelyApiClient.GEETEST_CAPTCHA_ID + "',product:'popup'},function(c){"
+                + "initFn({"
+                + "captchaId:'" + GeelyApiClient.GEETEST_CAPTCHA_ID + "',"
+                + "language:'zho',"
+                + "protocol:'https://',"
+                + "apiServers:['captcha4.geely.com'],"
+                + "onError:function(e){AndroidBridge.onError(e&&(e.msg||e.desc)?(e.msg||e.desc):'init error');}"
+                + "},function(c){"
                 + "document.getElementById('cap').innerHTML='';"
                 + "c.appendTo('#cap');"
                 + "c.onSuccess(function(){var r=c.getValidate();AndroidBridge.onSuccess(JSON.stringify(r));});"
-                + "c.onError(function(e){AndroidBridge.onError(e&&e.msg?e.msg:'error');});"
+                + "c.onError(function(e){AndroidBridge.onError(e&&(e.msg||e.desc)?(e.msg||e.desc):'error');});"
                 + "});"
                 + "}catch(e){AndroidBridge.onError(e.message||'init error');}"
+                + "})();"
                 + "</script></body></html>";
 
         webView.loadDataWithBaseURL(GeelyApiClient.GEETEST_BASE_URL, html, "text/html", "UTF-8", null);
