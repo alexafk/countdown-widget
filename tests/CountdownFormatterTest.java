@@ -385,6 +385,41 @@ public class CountdownFormatterTest {
         );
         assertTrue(sig != null && sig.length() == 44 && sig.endsWith("="), "hmac sha256 base64 signature shape");
         assertEq(32, GeelyFormatter.md5Hex("test-device-sn").length(), "md5 hex length");
+        assertEq("Thu, 01 Jan 2026 08:00:00 GMT+8",
+                GeelyFormatter.formatIosDateGmt8(1767225600000L),
+                "ios date gmt+8");
+        assertEq("eFEWNEBp2JLojiWD/SCkH0BBCrDpNqNCQs46b0V1rYk=",
+                GeelyFormatter.calculateIosGalaxySignature(
+                        "POST",
+                        "application/json",
+                        "",
+                        "application/json; charset=UTF-8",
+                        "Thu, 01 Jan 2026 08:00:00 GMT+8",
+                        "204925390",
+                        "NONCE-1",
+                        "1767225600000",
+                        "",
+                        "",
+                        "/api/v1/login/mobileCodeLogin?verificationCode=123456&mobile=13800138000",
+                        "bVy52qsT6U5ElPOZN4vTkhnMdzedMjx6"
+                ),
+                "ios galaxy signature empty token");
+        assertEq("d37uiFaG5JxKWXOJrurkh+JgTM/kHjiCrtQOs1VOSEo=",
+                GeelyFormatter.calculateIosGalaxySignature(
+                        "GET",
+                        "application/json",
+                        "1B2M2Y8AsgTpgAmY7PhCfg==",
+                        "application/json; charset=UTF-8",
+                        "Thu, 01 Jan 2026 08:00:00 GMT+8",
+                        "204925390",
+                        "NONCE-2",
+                        "1767225600000",
+                        "10086",
+                        "tok_abc",
+                        "/api/v1/oauth2/code?scope=a,b&client_id=1",
+                        "bVy52qsT6U5ElPOZN4vTkhnMdzedMjx6"
+                ),
+                "ios galaxy signature with token");
 
         // 应用内更新语义化版本比较测试
         assertEq(true, VersionChecker.isNewerVersion("v1.11.0", "1.10.0"), "minor version newer");

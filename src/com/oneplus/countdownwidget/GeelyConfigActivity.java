@@ -82,6 +82,7 @@ public class GeelyConfigActivity extends Activity {
 
     private String pendingCertifyId = "";
     private String pendingPhone = "";
+    private volatile String activeCaptchaId = GeelyApiClient.GEETEST_CAPTCHA_ID;
     private CountDownTimer smsTimer;
     private Dialog captchaDialog;
 
@@ -114,6 +115,13 @@ public class GeelyConfigActivity extends Activity {
         bindListeners();
         refreshAccountUi();
         updatePreview();
+        // 后台预热最新极验 captchaId（失败自动回退默认值，不阻塞页面交互）
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                activeCaptchaId = GeelyApiClient.fetchCaptchaId();
+            }
+        }).start();
     }
 
     @Override
@@ -512,10 +520,12 @@ public class GeelyConfigActivity extends Activity {
                 + "if(!initFn){AndroidBridge.onError('SDK未加载（initGeetest/initGeetest4均未定义）');return;}"
                 + "try{"
                 + "initFn({"
-                + "captchaId:'" + GeelyApiClient.GEETEST_CAPTCHA_ID + "',"
+                + "captchaId:'" + activeCaptchaId + "',"
                 + "language:'zho',"
                 + "protocol:'https://',"
                 + "apiServers:['captcha4.geely.com'],"
+                + "staticServers:['captcha4.geely.com/www/js/'],"
+                + "clientType:'h5',"
                 + "onError:function(e){AndroidBridge.onError(e&&(e.msg||e.desc)?(e.msg||e.desc):'init error');}"
                 + "},function(c){"
                 + "document.getElementById('cap').innerHTML='';"
@@ -570,9 +580,10 @@ public class GeelyConfigActivity extends Activity {
                     String captchaOutput = obj.optString("captcha_output", "");
                     String passToken = obj.optString("pass_token", "");
                     String genTime = obj.optString("gen_time", "");
+                    String captchaId = obj.optString("captcha_id", activeCaptchaId);
                     String sn = GeelyPreferences.getOrCreateDeviceSn(GeelyConfigActivity.this);
                     final String certifyId = GeelyApiClient.validateGeetest(
-                            sn, lotNumber, captchaOutput, passToken, genTime);
+                            sn, lotNumber, captchaOutput, passToken, genTime, captchaId);
                     GeelyApiClient.sendSmsCode(sn, phone, certifyId);
                     runOnUiThread(new Runnable() {
                         @Override

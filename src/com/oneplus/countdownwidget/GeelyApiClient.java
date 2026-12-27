@@ -1,5 +1,7 @@
 package com.oneplus.countdownwidget;
 
+import android.util.Log;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -11,18 +13,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
-import java.util.Base64;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TimeZone;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
 /**
  * 吉利银河/星愿只读 API 客户端（零第三方依赖）。
@@ -45,7 +40,10 @@ public final class GeelyApiClient {
     private static final String APP_KEY_VC = "204373120";
     private static final String APP_SECRET_VC = "XfH7OiOe07vorWwvGQdCqh6quYda9yGW";
 
+    private static final String TAG = "GeelyApi";
     private static final String APP_VERSION = "1.56.1";
+    private static final String IOS_APP_VERSION = "1.53.0";
+    private static final String IOS_APP_BUILD = "15300087";
     private static final String DEVICE_MODEL = "HomeAssistant";
     private static final int TIMEOUT_MS = 15000;
 
@@ -109,7 +107,28 @@ public final class GeelyApiClient {
     }
 
     /**
-     * 调用吉利后端校验极验 V4 验证码结果，返回 certifyId。
+     * 获取当前服务端配置的极验 V4 captchaId（iOS 通道），失败时回退内置默认值。
+     */
+    public static String fetchCaptchaId() {
+        String path = "/api/v1/security/config?type=GEE_TEST_V4";
+        try {
+            String respText = executeIosGalaxyRequest("GET", path, "", "", "");
+            JSONObject root = parseBusinessOk(respText, "获取极验配置失败");
+            JSONObject data = root.optJSONObject("data");
+            if (data != null) {
+                String captchaId = data.optString("captchaId", "").trim();
+                if (!captchaId.isEmpty()) {
+                    return captchaId;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "fetchCaptchaId fallback: " + e.getMessage());
+        }
+        return GEETEST_CAPTCHA_ID;
+    }
+
+    /**
+     * 调用吉利后端校验极验 V4 验证码结果（全链路 iOS 通道），返回 certifyId。
      */
     public static String validateGeetest(
             String deviceSn,
@@ -117,23 +136,41 @@ public final class GeelyApiClient {
             String captchaOutput,
             String passToken,
             String genTime) throws IOException {
+        return validateGeetest(deviceSn, lotNumber, captchaOutput, passToken, genTime, GEETEST_CAPTCHA_ID);
+    }
+
+    /**
+     * 调用吉利后端校验极验 V4 验证码结果（全链路 iOS 通道，支持传入动态 captchaId），返回 certifyId。
+     */
+    public static String validateGeetest(
+            String deviceSn,
+            String lotNumber,
+            String captchaOutput,
+            String passToken,
+            String genTime,
+            String captchaId) throws IOException {
         String path = "/api/v1/security/geeTestV4/validate";
-        String url = "https://" + HOST_USER + path;
+        String usedCaptchaId = (captchaId == null || captchaId.trim().isEmpty())
+                ? GEETEST_CAPTCHA_ID
+                : captchaId.trim();
         JSONObject bodyObj = new JSONObject();
         try {
-            bodyObj.put("lotNumber", lotNumber);
             bodyObj.put("captchaOutput", captchaOutput);
             bodyObj.put("passToken", passToken);
             bodyObj.put("genTime", genTime);
-            bodyObj.put("captchaId", GEETEST_CAPTCHA_ID);
+            bodyObj.put("lotNumber", lotNumber);
+            bodyObj.put("captchaId", usedCaptchaId);
+            bodyObj.put("clientType", "ios");
         } catch (Exception e) {
             throw new GeelyApiException("构造极验请求失败");
         }
-        String body = bodyObj.toString();
-        String respText = executePost(url, path, body, APP_KEY_USER, APP_SECRET_USER, deviceSn, "");
+        String respText = executeIosGalaxyRequest("POST", path, bodyObj.toString(), "", "");
         JSONObject root = parseBusinessOk(respText, "验证码校验失败");
         JSONObject data = root.optJSONObject("data");
         if (data != null) {
+            if (data.has("pass") && !data.optBoolean("pass", true)) {
+                throw new GeelyApiException("极验滑块校验未通过");
+            }
             String certifyId = data.optString("certifyId", "").trim();
             if (!certifyId.isEmpty()) {
                 return certifyId;
@@ -143,11 +180,10 @@ public final class GeelyApiClient {
     }
 
     /**
-     * 发送短信登录验证码。
+     * 发送短信登录验证码（全链路 iOS 通道）。
      */
     public static void sendSmsCode(String deviceSn, String phone, String certifyId) throws IOException {
         String path = "/api/v1/login/sendSms";
-        String url = "https://" + HOST_USER + path;
         JSONObject bodyObj = new JSONObject();
         try {
             bodyObj.put("mobile", phone);
@@ -155,62 +191,40 @@ public final class GeelyApiClient {
         } catch (Exception e) {
             throw new GeelyApiException("构造短信请求失败");
         }
-        String respText = executePost(url, path, bodyObj.toString(), APP_KEY_USER, APP_SECRET_USER, deviceSn, "");
+        String respText = executeIosGalaxyRequest("POST", path, bodyObj.toString(), "", "");
         parseBusinessOk(respText, "发送验证码失败");
     }
 
     /**
-     * 使用手机号 + 短信验证码登录。
-     * 主通道对齐吉利银河官方 1.56.1 Android 契约（URL 仅带 mobile/verificationCode、空 body、设备与 certifyId 放 Header）；
-     * 若主通道返回 fail 或系统繁忙，自动回退尝试 iOS 通道（evse-hub-ha/sms_auth.py）。
+     * 使用手机号 + 短信验证码登录（严格对齐 evse-hub-ha sms_auth.py 的纯 iOS 通道，空 body、无多余设备头）。
      */
     public static TokenResult smsLogin(
             String deviceSn, String phone, String smsCode, String certifyId) throws IOException {
-        String deviceId = GeelyFormatter.md5Hex(deviceSn);
-        String hwId = deviceSn.length() >= 16 ? deviceSn.substring(0, 16) : deviceSn;
         String path = "/api/v1/login/mobileCodeLogin?mobile=" + encode(phone)
                 + "&verificationCode=" + encode(smsCode);
-        String url = "https://" + HOST_USER + path;
-
-        Map<String, String> extraHeaders = new HashMap<>();
-        extraHeaders.put("deviceId", deviceId);
-        extraHeaders.put("deviceModel", DEVICE_MODEL);
-        extraHeaders.put("deviceType", "android");
-        extraHeaders.put("hardwareDeviceId", hwId);
-        extraHeaders.put("certifyId", certifyId == null ? "" : certifyId);
-        extraHeaders.put("gl_user_id", "");
-
-        try {
-            String respText = executePost(url, path, "", APP_KEY_USER, APP_SECRET_USER, deviceSn, "", extraHeaders);
-            JSONObject root = parseBusinessOk(respText, "短信登录失败");
-            return extractTokenResult(root, "");
-        } catch (GeelyApiException firstErr) {
-            if (!"fail".equalsIgnoreCase(firstErr.code)
-                    && (firstErr.getMessage() == null || !firstErr.getMessage().contains("系统繁忙"))) {
-                throw firstErr;
-            }
-            // 回退尝试 iOS 通道（204925390）
-            Map<String, String> iosExtra = new HashMap<>();
-            iosExtra.put("deviceSN", deviceSn);
-            iosExtra.put("hardwareDeviceId", hwId);
-            iosExtra.put("deviceId", deviceId);
-            iosExtra.put("certifyId", certifyId == null ? "" : certifyId);
-            String respText = executeIosGalaxyPost(path, "", iosExtra);
-            JSONObject root = parseBusinessOk(respText, "短信登录失败");
-            return extractTokenResult(root, "");
-        }
+        String respText = executeIosGalaxyRequest("POST", path, "", "", "");
+        JSONObject root = parseBusinessOk(respText, "短信登录失败");
+        return extractTokenResult(root, "");
     }
 
     /**
      * 使用 refreshToken 滚动刷新 accessToken。
+     * 优先尝试 iOS 通道，失败后再回退原有 Android 通道（兼容旧版或抓包凭证）。
      */
     public static TokenResult refreshAccessToken(
             String deviceSn, String refreshToken, String currentToken) throws IOException {
         String path = "/api/v1/login/refresh?refreshToken=" + encode(refreshToken);
-        String url = "https://" + HOST_USER + path;
-        String respText = executeGet(url, path, APP_KEY_USER, APP_SECRET_USER, deviceSn, currentToken);
-        JSONObject root = parseBusinessOk(respText, "刷新登录凭证失败");
-        return extractTokenResult(root, refreshToken);
+        try {
+            String respText = executeIosGalaxyRequest("GET", path, "", "", "");
+            JSONObject root = parseBusinessOk(respText, "刷新登录凭证失败");
+            return extractTokenResult(root, refreshToken);
+        } catch (IOException iosErr) {
+            Log.w(TAG, "refreshAccessToken iOS failed, fallback Android: " + iosErr.getMessage());
+            String url = "https://" + HOST_USER + path;
+            String respText = executeGet(url, path, APP_KEY_USER, APP_SECRET_USER, deviceSn, currentToken);
+            JSONObject root = parseBusinessOk(respText, "刷新登录凭证失败");
+            return extractTokenResult(root, refreshToken);
+        }
     }
 
     /**
@@ -394,7 +408,7 @@ public final class GeelyApiClient {
         if (token != null && !token.isEmpty()) {
             conn.setRequestProperty("token", token);
         }
-        return readResponse(conn);
+        return readResponse(conn, "android-get", path);
     }
 
     private static String executePost(
@@ -489,46 +503,34 @@ public final class GeelyApiClient {
             }
             os.flush();
         }
-        return readResponse(conn);
+        return readResponse(conn, "android-post", path);
     }
 
     /**
-     * iOS 通道 POST 请求（对齐 evse-hub-ha/sms_auth.py），仅用作 mobileCodeLogin 兜底。
+     * iOS 通道统一请求方法（严格对齐 evse-hub-ha/sms_auth.py）。
      */
-    private static String executeIosGalaxyPost(
-            String path, String body, Map<String, String> extraHeaders) throws IOException {
+    private static String executeIosGalaxyRequest(
+            String method, String path, String body, String glUserId, String token) throws IOException {
         String safeBody = body == null ? "" : body;
+        String safeUserId = glUserId == null ? "" : glUserId;
+        String safeToken = token == null ? "" : token;
         String nonce = UUID.randomUUID().toString().toUpperCase(Locale.US);
         String timestamp = Long.toString(System.currentTimeMillis());
-        SimpleDateFormat sdf = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT+8'", Locale.US);
-        sdf.setTimeZone(TimeZone.getTimeZone("GMT+8"));
-        String date = sdf.format(new Date());
+        String date = GeelyFormatter.formatIosDateGmt8(System.currentTimeMillis());
         String accept = "application/json";
         String contentType = "application/json; charset=UTF-8";
         String contentMd5 = safeBody.isEmpty()
                 ? "1B2M2Y8AsgTpgAmY7PhCfg=="
                 : GeelyFormatter.calculateContentMd5(safeBody);
-        String sigHeaders = "X-Ca-Key,X-Ca-Nonce,X-Ca-Signature-Method,X-Ca-Timestamp,X-Ca-Version,gl_user_id";
-        String stringToSign = "POST\n" + accept + "\n" + contentMd5 + "\n" + contentType + "\n" + date + "\n"
-                + "X-Ca-Key:" + APP_KEY_USER_IOS + "\n"
-                + "X-Ca-Nonce:" + nonce + "\n"
-                + "X-Ca-Signature-Method:HmacSHA256\n"
-                + "X-Ca-Timestamp:" + timestamp + "\n"
-                + "X-Ca-Version:1\n"
-                + "gl_user_id:\n"
-                + path;
-        String sig;
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(APP_SECRET_USER_IOS.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            sig = Base64.getEncoder().encodeToString(mac.doFinal(stringToSign.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new GeelyApiException("iOS 通道签名计算失败");
-        }
+        String sigHeaders = safeToken.isEmpty()
+                ? "X-Ca-Key,X-Ca-Nonce,X-Ca-Signature-Method,X-Ca-Timestamp,X-Ca-Version,gl_user_id"
+                : "X-Ca-Key,X-Ca-Nonce,X-Ca-Signature-Method,X-Ca-Timestamp,X-Ca-Version,gl_user_id,token";
+        String sig = GeelyFormatter.calculateIosGalaxySignature(
+                method, accept, contentMd5, contentType, date,
+                APP_KEY_USER_IOS, nonce, timestamp, safeUserId, safeToken, path, APP_SECRET_USER_IOS);
 
         HttpURLConnection conn = (HttpURLConnection) new URL("https://" + HOST_USER + path).openConnection();
-        conn.setRequestMethod("POST");
-        conn.setDoOutput(true);
+        conn.setRequestMethod(method);
         conn.setConnectTimeout(TIMEOUT_MS);
         conn.setReadTimeout(TIMEOUT_MS);
         conn.setRequestProperty("Host", HOST_USER);
@@ -542,13 +544,16 @@ public final class GeelyApiClient {
         conn.setRequestProperty("X-Ca-Signature-Method", "HmacSHA256");
         conn.setRequestProperty("X-Ca-Timestamp", timestamp);
         conn.setRequestProperty("X-Ca-Version", "1");
-        conn.setRequestProperty("gl_user_id", "");
+        conn.setRequestProperty("gl_user_id", safeUserId);
+        if (!safeToken.isEmpty()) {
+            conn.setRequestProperty("token", safeToken);
+        }
         conn.setRequestProperty("X-Ca-Signature", sig);
         conn.setRequestProperty("X-Ca-Signature-Headers", sigHeaders);
         conn.setRequestProperty("appId", "galaxy-app");
-        conn.setRequestProperty("appVersion", "1.53.0");
-        conn.setRequestProperty("gl_app_version", "1.53.0");
-        conn.setRequestProperty("gl_app_build", "15300087");
+        conn.setRequestProperty("appVersion", IOS_APP_VERSION);
+        conn.setRequestProperty("gl_app_version", IOS_APP_VERSION);
+        conn.setRequestProperty("gl_app_build", IOS_APP_BUILD);
         conn.setRequestProperty("platform", "IOS");
         conn.setRequestProperty("deviceType", "IOS");
         conn.setRequestProperty("gl_dev_platform", "iOS");
@@ -557,35 +562,34 @@ public final class GeelyApiClient {
         conn.setRequestProperty("gl_os_version", "26.5");
         conn.setRequestProperty("tenantId", "569001701001");
         conn.setRequestProperty("Accept-Language", "zh-CN,zh-Hans;q=0.9");
-        conn.setRequestProperty("Accept-Encoding", "gzip");
-        if (extraHeaders != null) {
-            for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {
-                if (entry.getKey() != null && entry.getValue() != null) {
-                    conn.setRequestProperty(entry.getKey(), entry.getValue());
-                }
-            }
-        }
+        conn.setRequestProperty("Accept-Encoding", "identity");
 
-        byte[] payload = safeBody.getBytes(StandardCharsets.UTF_8);
-        conn.setFixedLengthStreamingMode(payload.length);
-        try (OutputStream os = conn.getOutputStream()) {
-            if (payload.length > 0) {
-                os.write(payload);
+        if ("POST".equals(method)) {
+            conn.setDoOutput(true);
+            byte[] payload = safeBody.getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(payload.length);
+            try (OutputStream os = conn.getOutputStream()) {
+                if (payload.length > 0) {
+                    os.write(payload);
+                }
+                os.flush();
             }
-            os.flush();
         }
-        return readResponse(conn);
+        return readResponse(conn, "ios-" + method.toLowerCase(Locale.US), path);
     }
 
-    private static String readResponse(HttpURLConnection conn) throws IOException {
+    private static String readResponse(HttpURLConnection conn, String channel, String path) throws IOException {
         try {
             int code = conn.getResponseCode();
+            String caErr = conn.getHeaderField("X-Ca-Error-Message");
             InputStream raw = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
             if (raw == null) {
-                throw new GeelyApiException("HTTP " + code + " 空响应");
+                logResp(channel, path, code, caErr, "");
+                String detail = (caErr != null && !caErr.trim().isEmpty()) ? (" " + caErr.trim()) : "";
+                throw new GeelyApiException(Integer.toString(code), "HTTP " + code + " 空响应" + detail);
             }
             String encoding = conn.getContentEncoding();
-            InputStream in = (encoding != null && encoding.toLowerCase().contains("gzip"))
+            InputStream in = (encoding != null && encoding.toLowerCase(Locale.US).contains("gzip"))
                     ? new GZIPInputStream(raw)
                     : raw;
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -596,13 +600,76 @@ public final class GeelyApiClient {
             }
             in.close();
             String text = out.toString("UTF-8");
+            logResp(channel, path, code, caErr, text);
             if (code < 200 || code >= 300) {
-                throw new GeelyApiException("HTTP " + code);
+                String bizCode = Integer.toString(code);
+                String bizMsg = "";
+                try {
+                    JSONObject obj = new JSONObject(text);
+                    String c = obj.optString("code", "").trim();
+                    if (!c.isEmpty()) {
+                        bizCode = c;
+                    }
+                    bizMsg = firstNonEmpty(obj.optString("msg", ""), obj.optString("message", ""));
+                } catch (Exception ignored) {
+                }
+                StringBuilder err = new StringBuilder("HTTP ").append(code);
+                if (caErr != null && !caErr.trim().isEmpty()) {
+                    err.append(" [").append(caErr.trim()).append("]");
+                }
+                if (!bizMsg.isEmpty()) {
+                    err.append(" ").append(bizMsg);
+                }
+                throw new GeelyApiException(bizCode, err.toString());
             }
             return text;
         } finally {
             conn.disconnect();
         }
+    }
+
+    /**
+     * 去除 URL query 参数，避免诊断日志泄露手机号、验证码或 token。
+     */
+    private static String stripQuery(String path) {
+        if (path == null) {
+            return "";
+        }
+        int q = path.indexOf('?');
+        return q >= 0 ? path.substring(0, q) : path;
+    }
+
+    /**
+     * 仅输出脱敏后的网关响应摘要（严禁打印任何手机号、验证码、token、VIN、certifyId）。
+     */
+    private static void logResp(String channel, String path, int httpCode, String caErr, String body) {
+        String safePath = stripQuery(path);
+        String bizCode = "";
+        String bizMsg = "";
+        boolean hasData = false;
+        if (body != null && !body.isEmpty()) {
+            try {
+                JSONObject obj = new JSONObject(body);
+                bizCode = obj.optString("code", "");
+                bizMsg = firstNonEmpty(obj.optString("msg", ""), obj.optString("message", ""));
+                hasData = obj.has("data") && !obj.isNull("data");
+            } catch (Exception ignored) {
+                bizCode = "non_json";
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("ch=").append(channel)
+                .append(" path=").append(safePath)
+                .append(" http=").append(httpCode)
+                .append(" code=").append(bizCode)
+                .append(" hasData=").append(hasData);
+        if (!bizMsg.isEmpty()) {
+            sb.append(" msg=").append(bizMsg);
+        }
+        if (caErr != null && !caErr.trim().isEmpty()) {
+            sb.append(" caErr=").append(caErr.trim());
+        }
+        Log.i(TAG, sb.toString());
     }
 
     private static int readOptionalInt(JSONObject obj, String key) {

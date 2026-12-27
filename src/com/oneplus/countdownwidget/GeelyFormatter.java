@@ -112,6 +112,62 @@ public final class GeelyFormatter {
     }
 
     /**
+     * 格式化吉利 iOS 网关所需的 GMT+8 时间头。
+     */
+    public static String formatIosDateGmt8(long nowMillis) {
+        SimpleDateFormat sdf = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT+8'", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("GMT+8"));
+        return sdf.format(new Date(nowMillis));
+    }
+
+    /**
+     * 计算吉利 iOS 通道阿里云 API Gateway 签名（与 evse-hub-ha sms_auth.py 严格一致）。
+     */
+    public static String calculateIosGalaxySignature(
+            String method,
+            String accept,
+            String contentMd5,
+            String contentType,
+            String date,
+            String appKey,
+            String nonce,
+            String timestamp,
+            String glUserId,
+            String token,
+            String path,
+            String appSecret) {
+        String safeMd5 = (contentMd5 == null || contentMd5.isEmpty())
+                ? "1B2M2Y8AsgTpgAmY7PhCfg=="
+                : contentMd5;
+        String safeUserId = glUserId == null ? "" : glUserId;
+        StringBuilder sb = new StringBuilder();
+        sb.append(method).append('\n');
+        sb.append(accept).append('\n');
+        sb.append(safeMd5).append('\n');
+        sb.append(contentType).append('\n');
+        sb.append(date).append('\n');
+        sb.append("X-Ca-Key:").append(appKey).append('\n');
+        sb.append("X-Ca-Nonce:").append(nonce).append('\n');
+        sb.append("X-Ca-Signature-Method:HmacSHA256\n");
+        sb.append("X-Ca-Timestamp:").append(timestamp).append('\n');
+        sb.append("X-Ca-Version:1\n");
+        sb.append("gl_user_id:").append(safeUserId).append('\n');
+        if (token != null && !token.isEmpty()) {
+            sb.append("token:").append(token).append('\n');
+        }
+        sb.append(sortQueryParams(path));
+
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(appSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] raw = mac.doFinal(sb.toString().getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(raw);
+        } catch (Exception e) {
+            throw new IllegalStateException("iOS HMAC-SHA256 签名计算失败", e);
+        }
+    }
+
+    /**
      * 对 URL path 中的查询参数按字典序排序，以符合阿里云 API Gateway 签名规范。
      */
     public static String sortQueryParams(String path) {
