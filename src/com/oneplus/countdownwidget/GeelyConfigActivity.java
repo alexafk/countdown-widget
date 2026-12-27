@@ -611,14 +611,19 @@ public class GeelyConfigActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                String step = "1/3 短信登录";
                 try {
                     String sn = GeelyPreferences.getOrCreateDeviceSn(GeelyConfigActivity.this);
                     GeelyApiClient.TokenResult tr = GeelyApiClient.smsLogin(
                             sn, phone, code, pendingCertifyId);
                     GeelyPreferences.saveAuth(
                             GeelyConfigActivity.this, phone, tr.token, tr.refreshToken, tr.expireAtMillis);
+
+                    step = "2/3 获取车辆列表";
                     GeelyApiClient.VehicleInfo car = GeelyApiClient.getPrimaryVehicle(sn, tr.token);
                     GeelyPreferences.saveVehicle(GeelyConfigActivity.this, car.vin, car.name);
+
+                    step = "3/3 查询车辆状态";
                     GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(sn, tr.token, car.vin);
                     GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
@@ -633,11 +638,23 @@ public class GeelyConfigActivity extends Activity {
                         }
                     });
                 } catch (final Exception e) {
+                    final String failedStep = step;
+                    final boolean authSaved = !failedStep.startsWith("1/3");
+                    if (authSaved) {
+                        GeelyPreferences.saveLastError(GeelyConfigActivity.this, "[" + failedStep + "] " + safeMsg(e));
+                    }
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             btnLogin.setEnabled(true);
-                            txtLoginStatus.setText("登录失败：" + safeMsg(e));
+                            if (authSaved) {
+                                Toast.makeText(GeelyConfigActivity.this,
+                                        "登录已成功，但" + failedStep + "失败", Toast.LENGTH_LONG).show();
+                                refreshAccountUi();
+                                updatePreview();
+                            } else {
+                                txtLoginStatus.setText("[" + failedStep + "] 失败：" + safeMsg(e));
+                            }
                         }
                     });
                 }
