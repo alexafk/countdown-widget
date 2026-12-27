@@ -92,6 +92,13 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(MainActivity.this, GeelyConfigActivity.class));
             }
         });
+        findViewById(R.id.btn_check_update).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                AppUpdater.checkManual(MainActivity.this);
+            }
+        });
+        AppUpdater.checkAuto(this);
 
         btnWakeBind.setOnClickListener(new View.OnClickListener() {
             @Override

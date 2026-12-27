@@ -1,6 +1,7 @@
 import com.oneplus.countdownwidget.AlarmFormatter;
 import com.oneplus.countdownwidget.CountdownFormatter;
 import com.oneplus.countdownwidget.GeelyFormatter;
+import com.oneplus.countdownwidget.VersionChecker;
 import com.oneplus.countdownwidget.SharedItemParser;
 import com.oneplus.countdownwidget.SphMetaParser;
 import com.oneplus.countdownwidget.WeChatHtmlToMarkdown;
@@ -383,6 +384,14 @@ public class CountdownFormatterTest {
         );
         assertTrue(sig != null && sig.length() == 44 && sig.endsWith("="), "hmac sha256 base64 signature shape");
         assertEq(32, GeelyFormatter.md5Hex("test-device-sn").length(), "md5 hex length");
+
+        // 应用内更新语义化版本比较测试
+        assertEq(true, VersionChecker.isNewerVersion("v1.11.0", "1.10.0"), "minor version newer");
+        assertEq(true, VersionChecker.isNewerVersion("v2.0.0", "1.99.99"), "major version newer");
+        assertEq(false, VersionChecker.isNewerVersion("v1.10.0", "1.10.0"), "same version not newer");
+        assertEq(false, VersionChecker.isNewerVersion("v1.9.6", "1.10.0"), "older version not newer");
+        assertEq(true, VersionChecker.isNewerVersion("1.10.1", "1.10"), "patch version newer");
+        assertEq(false, VersionChecker.isNewerVersion("invalid", "1.10.0"), "invalid remote tag");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }
