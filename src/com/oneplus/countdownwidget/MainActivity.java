@@ -86,6 +86,13 @@ public class MainActivity extends Activity {
         btnFixRefresh = findViewById(R.id.btn_fix_refresh);
         btnBatterySettings = findViewById(R.id.btn_battery_settings);
 
+        findViewById(R.id.btn_geely_settings).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, GeelyConfigActivity.class));
+            }
+        });
+
         btnWakeBind.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

@@ -1,0 +1,213 @@
+package com.oneplus.countdownwidget;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+/**
+ * 吉利银河/星愿数据格式化与阿里云 API Gateway 签名纯 Java 工具类（零 Android 依赖，便于离线单元测试）。
+ */
+public final class GeelyFormatter {
+
+    public static final int UNKNOWN_INT = -1;
+    public static final double UNKNOWN_TEMP = Double.NaN;
+
+    /**
+     * 车辆状态数据快照。
+     */
+    public static final class VehicleStatus {
+        public final int rangeKm;
+        public final int batteryPercent;
+        public final int minutesToFull;
+        public final int odometerKm;
+        public final double interiorTemp;
+        public final double exteriorTemp;
+        public final long fetchedAt;
+
+        public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
+                             int odometerKm, double interiorTemp, double exteriorTemp,
+                             long fetchedAt) {
+            this.rangeKm = rangeKm;
+            this.batteryPercent = batteryPercent;
+            this.minutesToFull = minutesToFull;
+            this.odometerKm = odometerKm;
+            this.interiorTemp = interiorTemp;
+            this.exteriorTemp = exteriorTemp;
+            this.fetchedAt = fetchedAt;
+        }
+
+        public boolean hasRange() {
+            return rangeKm >= 0;
+        }
+
+        public boolean isCharging() {
+            return minutesToFull > 0;
+        }
+    }
+
+    private GeelyFormatter() {
+    }
+
+    /**
+     * 格式化主数字：剩余续航里程（不含单位）。
+     */
+    public static String formatRangeNumber(int rangeKm) {
+        if (rangeKm < 0) {
+            return "--";
+        }
+        return Integer.toString(rangeKm);
+    }
+
+    /**
+     * 格式化充电剩余时间，例如：45分、1小时15分、2小时。
+     */
+    public static String formatChargeRemaining(int minutesToFull) {
+        if (minutesToFull <= 0) {
+            return "";
+        }
+        int hours = minutesToFull / 60;
+        int mins = minutesToFull % 60;
+        if (hours <= 0) {
+            return mins + "分";
+        }
+        if (mins == 0) {
+            return hours + "小时";
+        }
+        return hours + "小时" + mins + "分";
+    }
+
+    /**
+     * 格式化小组件副行文案：
+     * - 未充电：仅显示电量，例如 "82%"；
+     * - 充电中：在充电剩余时间前加闪电符号，例如 "82% ⚡ 45分"；
+     * - 无数据时返回 "--%"。
+     */
+    public static String formatSubLine(int batteryPercent, int minutesToFull) {
+        String soc = batteryPercent >= 0 ? (batteryPercent + "%") : "--%";
+        if (minutesToFull > 0) {
+            return soc + " ⚡ " + formatChargeRemaining(minutesToFull);
+        }
+        return soc;
+    }
+
+    /**
+     * 格式化 RFC1123 GMT 时间头与秒级精度的毫秒时间戳字符串。
+     */
+    public static String[] formatDateAndTimestamp(long nowMillis) {
+        long truncatedSecMillis = (nowMillis / 1000L) * 1000L;
+        SimpleDateFormat sdf = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("GMT"));
+        return new String[] {
+                sdf.format(new Date(truncatedSecMillis)),
+                Long.toString(truncatedSecMillis)
+        };
+    }
+
+    /**
+     * 对 URL path 中的查询参数按字典序排序，以符合阿里云 API Gateway 签名规范。
+     */
+    public static String sortQueryParams(String path) {
+        if (path == null) {
+            return "";
+        }
+        int qIdx = path.indexOf('?');
+        if (qIdx < 0) {
+            return path;
+        }
+        String base = path.substring(0, qIdx);
+        String query = path.substring(qIdx + 1);
+        if (query.isEmpty()) {
+            return base;
+        }
+        String[] parts = query.split("&");
+        Arrays.sort(parts);
+        StringBuilder sb = new StringBuilder(base).append('?');
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) {
+                sb.append('&');
+            }
+            sb.append(parts[i]);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 计算请求体 Content-MD5（Base64 编码）。
+     */
+    public static String calculateContentMd5(String body) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest((body == null ? "" : body).getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(digest);
+        } catch (Exception e) {
+            throw new IllegalStateException("MD5 计算失败", e);
+        }
+    }
+
+    /**
+     * 计算阿里云 API Gateway X-Ca-Signature（HMAC-SHA256 + Base64）。
+     */
+    public static String calculateSignature(
+            String method,
+            String accept,
+            String contentMd5,
+            String contentType,
+            String date,
+            String appCode,
+            String appKey,
+            String nonce,
+            String timestamp,
+            String path,
+            String appSecret) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(method).append('\n');
+        sb.append(accept).append('\n');
+        sb.append(contentMd5 == null ? "" : contentMd5).append('\n');
+        sb.append(contentType).append('\n');
+        sb.append(date).append('\n');
+        if (appCode != null && !appCode.isEmpty()) {
+            sb.append("x-ca-appcode:").append(appCode).append('\n');
+        }
+        sb.append("x-ca-key:").append(appKey).append('\n');
+        sb.append("x-ca-nonce:").append(nonce).append('\n');
+        sb.append("x-ca-timestamp:").append(timestamp).append('\n');
+        sb.append(sortQueryParams(path));
+
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(appSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] raw = mac.doFinal(sb.toString().getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(raw);
+        } catch (Exception e) {
+            throw new IllegalStateException("HMAC-SHA256 签名计算失败", e);
+        }
+    }
+
+    /**
+     * 计算 MD5 小写 hex 字符串（用于生成 deviceId）。
+     */
+    public static String md5Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest((input == null ? "" : input).getBytes(StandardCharsets.UTF_8));
+            char[] hex = "0123456789abcdef".toCharArray();
+            char[] out = new char[digest.length * 2];
+            for (int i = 0; i < digest.length; i++) {
+                int v = digest[i] & 0xFF;
+                out[i * 2] = hex[v >>> 4];
+                out[i * 2 + 1] = hex[v & 0x0F];
+            }
+            return new String(out);
+        } catch (Exception e) {
+            throw new IllegalStateException("MD5 hex 计算失败", e);
+        }
+    }
+}

@@ -1,5 +1,6 @@
 import com.oneplus.countdownwidget.AlarmFormatter;
 import com.oneplus.countdownwidget.CountdownFormatter;
+import com.oneplus.countdownwidget.GeelyFormatter;
 import com.oneplus.countdownwidget.SharedItemParser;
 import com.oneplus.countdownwidget.SphMetaParser;
 import com.oneplus.countdownwidget.WeChatHtmlToMarkdown;
@@ -351,6 +352,37 @@ public class CountdownFormatterTest {
         String log3 = AlarmFormatter.appendLogLine(log2, "10:00:03 [C] three", 3);
         String log4 = AlarmFormatter.appendLogLine(log3, "10:00:04 [D] four", 3);
         assertEq("10:00:02 [B] two\n10:00:03 [C] three\n10:00:04 [D] four", log4, "ring buffer keeps latest 3 lines");
+
+        // 吉利星愿格式化与阿里云网关签名测试
+        assertEq("420", GeelyFormatter.formatRangeNumber(420), "range format");
+        assertEq("--", GeelyFormatter.formatRangeNumber(-1), "unknown range format");
+        assertEq("82%", GeelyFormatter.formatSubLine(82, 0), "not charging hides remaining time");
+        assertEq("82%", GeelyFormatter.formatSubLine(82, -1), "negative minutes hides remaining time");
+        assertEq("82% ⚡ 45分", GeelyFormatter.formatSubLine(82, 45), "charging shows bolt and minutes");
+        assertEq("60% ⚡ 1小时15分", GeelyFormatter.formatSubLine(60, 75), "charging shows hours and minutes");
+        assertEq("95% ⚡ 2小时", GeelyFormatter.formatSubLine(95, 120), "charging shows exact hours");
+        assertEq("--%", GeelyFormatter.formatSubLine(-1, 0), "unknown soc format");
+        assertEq(
+                "/api/v1/login/mobileCodeLogin?appVersion=1.46.0&mobile=13800138000",
+                GeelyFormatter.sortQueryParams("/api/v1/login/mobileCodeLogin?mobile=13800138000&appVersion=1.46.0"),
+                "sort query params"
+        );
+        assertEq("mZFLkyvTelC5g8XnyQrpOw==", GeelyFormatter.calculateContentMd5("{}"), "empty json md5");
+        String sig = GeelyFormatter.calculateSignature(
+                "POST",
+                "application/json; charset=utf-8",
+                GeelyFormatter.calculateContentMd5("{}"),
+                "application/json; charset=utf-8",
+                "Thu, 01 Jan 2026 00:00:00 GMT",
+                "usp-gateway-code",
+                "204373120",
+                "nonce-1",
+                "1767225600000",
+                "/vc/app/v1/vehicle/control/myList",
+                "XfH7OiOe07vorWwvGQdCqh6quYda9yGW"
+        );
+        assertTrue(sig != null && sig.length() == 44 && sig.endsWith("="), "hmac sha256 base64 signature shape");
+        assertEq(32, GeelyFormatter.md5Hex("test-device-sn").length(), "md5 hex length");
 
         System.out.println("ALL TESTS PASSED (" + passed + " assertions)");
     }

@@ -123,6 +123,9 @@ public final class ScreenRefreshMonitor {
             if (hasActiveWeatherWidgets(context)) {
                 WeatherWidgetRenderer.refreshAllIfStale(context, false);
             }
+            if (hasActiveCarWidgets(context)) {
+                CarRangeWidgetRenderer.refreshAllIfStale(context, false);
+            }
         }
     };
 
@@ -173,6 +176,9 @@ public final class ScreenRefreshMonitor {
 
         if (hasActiveWeatherWidgets(appCtx)) {
             WeatherWidgetRenderer.refreshAllIfStale(appCtx, false);
+        }
+        if (hasActiveCarWidgets(appCtx)) {
+            CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false);
         }
     }
 
@@ -400,7 +406,11 @@ public final class ScreenRefreshMonitor {
         return WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(context).length > 0;
     }
 
+    private static boolean hasActiveCarWidgets(Context context) {
+        return CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(context).length > 0;
+    }
+
     private static boolean hasMonitoredWidgets(Context context) {
-        return hasActiveAlarmWidgets(context) || hasActiveWeatherWidgets(context);
+        return hasActiveAlarmWidgets(context) || hasActiveWeatherWidgets(context) || hasActiveCarWidgets(context);
     }
 }

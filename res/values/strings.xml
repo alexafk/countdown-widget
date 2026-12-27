@@ -7,4 +7,6 @@
     <string name="alarm_widget_description">自动读取系统下一个闹钟并显示剩余时间，无闹钟时显示“无”。</string>
     <string name="weather_widget_name_2x2">日历天气 (2×1)</string>
     <string name="weather_widget_description">原生日期 + 实时天气 + 高低温，点击直达系统日历与天气，熄屏不刷新、亮屏自动更新。</string>
+    <string name="car_widget_name">车辆续航 (1×1)</string>
+    <string name="car_widget_description">吉利星愿副号只读查询剩余续航里程、电量及充电剩余时间，熄屏不刷新。</string>
 </resources>

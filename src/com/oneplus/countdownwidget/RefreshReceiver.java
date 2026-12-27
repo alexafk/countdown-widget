@@ -64,8 +64,10 @@ public class RefreshReceiver extends BroadcastReceiver {
         WidgetRenderer.updateAllWidgets(context, !forceFull);
         AlarmWidgetRenderer.updateAllWidgets(context, !forceFull);
         WeatherWidgetRenderer.renderAllFromCache(context);
+        CarRangeWidgetRenderer.renderAllFromCache(context);
         if (AlarmWidgetRenderer.isScreenInteractive(context)) {
             WeatherWidgetRenderer.refreshAllIfStale(context, false);
+            CarRangeWidgetRenderer.refreshAllIfStale(context, false);
         }
     }
 }

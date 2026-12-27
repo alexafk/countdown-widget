@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="30"
-    android:versionName="1.9.6">
+    android:versionCode="31"
+    android:versionName="1.10.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -172,6 +172,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 吉利星愿续航登录与配置页 -->
+        <activity
+            android:name=".GeelyConfigActivity"
+            android:exported="true"
+            android:theme="@style/AppTheme"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- 无界面点击跳转（弹出系统日历 / 系统天气并后台刷新） -->
         <activity
             android:name=".WeatherActionActivity"
@@ -217,6 +228,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/appwidget_weather_2x2" />
+        </receiver>
+
+        <!-- 吉利星愿续航小工具 Provider（仅保留 1×1 预设，拖到桌面后可自由缩放） -->
+        <receiver
+            android:name=".CarRangeWidgetProvider"
+            android:exported="true"
+            android:label="@string/car_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_car_range" />
         </receiver>
 
         <!-- 闹钟小组件亮屏即刻刷新静默监听服务 -->

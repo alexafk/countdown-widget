@@ -103,9 +103,20 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="4dp"
-                        android:text="1. 长按 Nova Launcher 桌面空白处，选择“小工具”。\n2. 可选择日历倒计时 (1×1)、下一个闹钟 (1×1) 与日历天气 (2×1)。\n3. 拖到桌面后仍可自由调整大小，缩得很小时会自动精简显示并缩小字体。\n4. 点击桌面上的小工具可随时重新编辑。"
+                        android:text="1. 长按 Nova Launcher 桌面空白处，选择“小工具”。\n2. 可选择日历倒计时 (1×1)、下一个闹钟 (1×1)、日历天气 (2×1) 与车辆续航 (1×1)。\n3. 拖到桌面后仍可自由调整大小，缩得很小时会自动精简显示并缩小字体。\n4. 点击桌面上的小工具可随时重新编辑。"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
+                    <Button
+                        android:id="@+id/btn_geely_settings"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_button_primary"
+                        android:text="吉利星愿续航登录 / 设置"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <!-- 亮屏刷新状态自检卡片 -->

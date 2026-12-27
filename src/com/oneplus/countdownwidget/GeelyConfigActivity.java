@@ -1,0 +1,671 @@
+package com.oneplus.countdownwidget;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.Dialog;
+import android.appwidget.AppWidgetManager;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.CountDownTimer;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * 吉利星愿登录与车辆续航小组件配置页。
+ * 支持：
+ * - 车辆分享副手机号 + 内嵌极验 V4 滑块验证码 + 短信验证码登录；
+ * - 立即刷新、退出登录、刷新冷却间隔与小组件外观实时预览。
+ */
+public class GeelyConfigActivity extends Activity {
+
+    private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+
+    private View previewCard;
+    private TextView previewRange;
+    private TextView previewUnit;
+    private TextView previewSub;
+
+    private View cardLoggedIn;
+    private TextView txtAccountSummary;
+    private TextView txtAccountError;
+    private Button btnRefreshNow;
+    private Button btnLogout;
+
+    private View cardLogin;
+    private EditText editPhone;
+    private EditText editSmsCode;
+    private Button btnSendSms;
+    private TextView txtLoginStatus;
+    private Button btnLogin;
+
+    private RadioGroup radioInterval;
+    private RadioGroup radioTheme;
+    private SeekBar seekAlpha;
+    private TextView txtAlphaValue;
+    private SeekBar seekScale;
+    private TextView txtScaleValue;
+    private LinearLayout layoutAccentRow;
+
+    private int selectedTheme = GeelyPreferences.DEFAULT_THEME;
+    private int selectedAlpha = GeelyPreferences.DEFAULT_BG_ALPHA;
+    private int selectedAccent = GeelyPreferences.DEFAULT_ACCENT_INDEX;
+    private int selectedScale = GeelyPreferences.DEFAULT_FONT_SCALE;
+    private int selectedInterval = GeelyPreferences.DEFAULT_REFRESH_MINUTES;
+
+    private String pendingCertifyId = "";
+    private String pendingPhone = "";
+    private CountDownTimer smsTimer;
+    private Dialog captchaDialog;
+
+    private final View[] accentDots = new View[WidgetConfig.ACCENT_COLORS.length];
+    private final SimpleDateFormat timeFmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setResult(RESULT_CANCELED);
+
+        Intent intent = getIntent();
+        if (intent != null && intent.getExtras() != null) {
+            appWidgetId = intent.getExtras().getInt(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+        }
+
+        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            WidgetConfig style = GeelyPreferences.loadWidgetStyle(this, appWidgetId);
+            selectedTheme = style.themeMode;
+            selectedAlpha = style.bgAlpha;
+            selectedAccent = style.accentIndex;
+            selectedScale = style.fontScalePercent;
+        }
+        selectedInterval = GeelyPreferences.getRefreshIntervalMinutes(this);
+
+        setContentView(R.layout.activity_geely_config);
+        bindViews();
+        populateState();
+        bindListeners();
+        refreshAccountUi();
+        updatePreview();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (smsTimer != null) {
+            smsTimer.cancel();
+            smsTimer = null;
+        }
+        dismissCaptchaDialog();
+    }
+
+    private void bindViews() {
+        previewCard = findViewById(R.id.car_preview_card);
+        previewRange = findViewById(R.id.preview_car_range);
+        previewUnit = findViewById(R.id.preview_car_unit);
+        previewSub = findViewById(R.id.preview_car_sub);
+
+        cardLoggedIn = findViewById(R.id.card_account_logged_in);
+        txtAccountSummary = findViewById(R.id.txt_account_summary);
+        txtAccountError = findViewById(R.id.txt_account_error);
+        btnRefreshNow = findViewById(R.id.btn_car_refresh_now);
+        btnLogout = findViewById(R.id.btn_car_logout);
+
+        cardLogin = findViewById(R.id.card_account_login);
+        editPhone = findViewById(R.id.edit_geely_phone);
+        editSmsCode = findViewById(R.id.edit_geely_sms_code);
+        btnSendSms = findViewById(R.id.btn_send_sms);
+        txtLoginStatus = findViewById(R.id.txt_login_status);
+        btnLogin = findViewById(R.id.btn_geely_login);
+
+        radioInterval = findViewById(R.id.radio_car_interval);
+        radioTheme = findViewById(R.id.radio_car_theme);
+        seekAlpha = findViewById(R.id.seek_car_alpha);
+        txtAlphaValue = findViewById(R.id.txt_car_alpha_value);
+        seekScale = findViewById(R.id.seek_car_scale);
+        txtScaleValue = findViewById(R.id.txt_car_scale_value);
+        layoutAccentRow = findViewById(R.id.layout_car_accent_row);
+
+        buildAccentDots();
+    }
+
+    private void buildAccentDots() {
+        layoutAccentRow.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        int size = Math.round(34 * density);
+        int margin = Math.round(10 * density);
+        for (int i = 0; i < WidgetConfig.ACCENT_COLORS.length; i++) {
+            final int idx = i;
+            View dot = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.setMargins(0, 0, margin, 0);
+            lp.gravity = Gravity.CENTER_VERTICAL;
+            dot.setLayoutParams(lp);
+            dot.setContentDescription(WidgetConfig.ACCENT_NAMES[i]);
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedAccent = idx;
+                    refreshAccentDots();
+                    updatePreview();
+                }
+            });
+            accentDots[i] = dot;
+            layoutAccentRow.addView(dot);
+        }
+    }
+
+    private void refreshAccentDots() {
+        float density = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < accentDots.length; i++) {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setShape(GradientDrawable.OVAL);
+            gd.setColor(WidgetConfig.ACCENT_COLORS[i]);
+            if (i == selectedAccent) {
+                gd.setStroke(Math.round(3 * density), 0xFF3B82F6);
+            } else {
+                gd.setStroke(Math.round(1 * density), 0x44888888);
+            }
+            accentDots[i].setBackground(gd);
+        }
+    }
+
+    private void populateState() {
+        if (selectedInterval <= 15) {
+            ((RadioButton) findViewById(R.id.car_interval_15)).setChecked(true);
+        } else if (selectedInterval >= 60) {
+            ((RadioButton) findViewById(R.id.car_interval_60)).setChecked(true);
+        } else {
+            ((RadioButton) findViewById(R.id.car_interval_30)).setChecked(true);
+        }
+
+        int themeId = R.id.car_theme_transparent;
+        if (selectedTheme == WidgetConfig.THEME_SYSTEM) {
+            themeId = R.id.car_theme_system;
+        } else if (selectedTheme == WidgetConfig.THEME_LIGHT) {
+            themeId = R.id.car_theme_light;
+        } else if (selectedTheme == WidgetConfig.THEME_DARK) {
+            themeId = R.id.car_theme_dark;
+        }
+        ((RadioButton) findViewById(themeId)).setChecked(true);
+
+        seekAlpha.setProgress(selectedAlpha);
+        txtAlphaValue.setText(selectedAlpha + "%");
+        seekScale.setProgress(Math.max(0, Math.min(100, selectedScale - 60)));
+        txtScaleValue.setText(selectedScale + "%");
+        refreshAccentDots();
+    }
+
+    private void bindListeners() {
+        btnSendSms.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String phone = editPhone.getText().toString().trim();
+                if (!phone.matches("^1\\d{10}$")) {
+                    Toast.makeText(GeelyConfigActivity.this, "请输入正确的 11 位手机号", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                pendingPhone = phone;
+                showCaptchaDialog(phone);
+            }
+        });
+
+        btnLogin.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doSmsLogin();
+            }
+        });
+
+        btnRefreshNow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doManualRefresh();
+            }
+        });
+
+        btnLogout.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeelyPreferences.clearAccount(GeelyConfigActivity.this);
+                CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+                refreshAccountUi();
+                updatePreview();
+                Toast.makeText(GeelyConfigActivity.this, "已退出副号登录", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        radioInterval.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                if (checkedId == R.id.car_interval_15) {
+                    selectedInterval = 15;
+                } else if (checkedId == R.id.car_interval_60) {
+                    selectedInterval = 60;
+                } else {
+                    selectedInterval = 30;
+                }
+            }
+        });
+
+        radioTheme.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                if (checkedId == R.id.car_theme_system) {
+                    selectedTheme = WidgetConfig.THEME_SYSTEM;
+                } else if (checkedId == R.id.car_theme_light) {
+                    selectedTheme = WidgetConfig.THEME_LIGHT;
+                } else if (checkedId == R.id.car_theme_dark) {
+                    selectedTheme = WidgetConfig.THEME_DARK;
+                } else {
+                    selectedTheme = WidgetConfig.THEME_TRANSPARENT;
+                }
+                updatePreview();
+            }
+        });
+
+        seekAlpha.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                selectedAlpha = progress;
+                txtAlphaValue.setText(progress + "%");
+                updatePreview();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+
+        seekScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                selectedScale = 60 + progress;
+                txtScaleValue.setText(selectedScale + "%");
+                updatePreview();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+
+        findViewById(R.id.btn_car_cancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+
+        findViewById(R.id.btn_car_save).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeelyPreferences.setRefreshIntervalMinutes(GeelyConfigActivity.this, selectedInterval);
+                if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    GeelyPreferences.saveWidgetStyle(
+                            GeelyConfigActivity.this, appWidgetId,
+                            selectedTheme, selectedAlpha, selectedAccent, selectedScale);
+                    CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+                    if (GeelyPreferences.isLoggedIn(GeelyConfigActivity.this)) {
+                        CarRangeWidgetRenderer.refreshAllIfStale(GeelyConfigActivity.this, false);
+                    }
+                    AlarmMonitorService.syncState(GeelyConfigActivity.this);
+                    ScreenRefreshMonitor.ensureRegistered(GeelyConfigActivity.this);
+                    Intent result = new Intent();
+                    result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+                    setResult(RESULT_OK, result);
+                } else {
+                    CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+                    Toast.makeText(GeelyConfigActivity.this, "设置已保存", Toast.LENGTH_SHORT).show();
+                }
+                finish();
+            }
+        });
+    }
+
+    private void refreshAccountUi() {
+        boolean loggedIn = GeelyPreferences.isLoggedIn(this);
+        cardLoggedIn.setVisibility(loggedIn ? View.VISIBLE : View.GONE);
+        cardLogin.setVisibility(loggedIn ? View.GONE : View.VISIBLE);
+        if (loggedIn) {
+            String phone = maskPhone(GeelyPreferences.getPhone(this));
+            String name = GeelyPreferences.getVehicleName(this);
+            int range = GeelyPreferences.getRangeKm(this);
+            int soc = GeelyPreferences.getBatteryPercent(this);
+            int mins = GeelyPreferences.getMinutesToFull(this);
+            long updated = GeelyPreferences.getUpdatedAt(this);
+            StringBuilder sb = new StringBuilder();
+            sb.append("已绑定：").append(name).append("（").append(phone).append("）\n");
+            sb.append("当前：").append(GeelyFormatter.formatRangeNumber(range)).append(" KM · ")
+                    .append(GeelyFormatter.formatSubLine(soc, mins));
+            if (updated > 0L) {
+                sb.append("\n更新于：").append(timeFmt.format(new Date(updated)));
+            }
+            txtAccountSummary.setText(sb.toString());
+
+            String err = GeelyPreferences.getLastError(this);
+            if (err != null && !err.isEmpty()) {
+                txtAccountError.setVisibility(View.VISIBLE);
+                txtAccountError.setText("最近异常：" + err);
+            } else {
+                txtAccountError.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void updatePreview() {
+        WidgetConfig style = new WidgetConfig(
+                0, "吉利星愿", WidgetConfig.DEFAULT_DATE,
+                selectedTheme, selectedAlpha, selectedAccent, true, selectedScale, 0);
+        WidgetRenderer.Palette palette = WidgetRenderer.resolvePalette(this, style);
+
+        float density = getResources().getDisplayMetrics().density;
+        if (palette.transparent) {
+            previewCard.setBackground(null);
+        } else {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(16 * density);
+            gd.setColor(palette.cardColor);
+            gd.setStroke(Math.round(1 * density), palette.strokeColor);
+            previewCard.setBackground(gd);
+        }
+
+        int range = GeelyPreferences.isLoggedIn(this) ? GeelyPreferences.getRangeKm(this) : 420;
+        int soc = GeelyPreferences.isLoggedIn(this) ? GeelyPreferences.getBatteryPercent(this) : 82;
+        int mins = GeelyPreferences.isLoggedIn(this) ? GeelyPreferences.getMinutesToFull(this) : 0;
+
+        float factor = Math.max(0.6f, Math.min(1.6f, selectedScale / 100f));
+        int numColor = palette.transparent ? palette.valueColor : palette.valueColor;
+        int unitColor = palette.transparent ? 0xE6FFFFFF : palette.subTextColor;
+        int subColor = palette.transparent ? 0xE6FFFFFF : palette.subTextColor;
+
+        previewRange.setText(GeelyFormatter.formatRangeNumber(range));
+        previewRange.setTextColor(numColor);
+        previewRange.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f * factor);
+
+        previewUnit.setText("KM");
+        previewUnit.setTextColor(unitColor);
+        previewUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * factor);
+
+        previewSub.setText(GeelyFormatter.formatSubLine(soc, mins));
+        previewSub.setTextColor(subColor);
+        previewSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f * factor);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void showCaptchaDialog(final String phone) {
+        dismissCaptchaDialog();
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        captchaDialog = dialog;
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundColor(Color.WHITE);
+        float density = getResources().getDisplayMetrics().density;
+        int pad = Math.round(14 * density);
+
+        TextView title = new TextView(this);
+        title.setText("请完成安全滑块验证");
+        title.setTextColor(0xFF0F172A);
+        title.setTextSize(16f);
+        title.setPadding(pad, pad, pad, Math.round(6 * density));
+        container.addView(title);
+
+        final WebView webView = new WebView(this);
+        webView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(360 * density)));
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        webView.setWebViewClient(new WebViewClient());
+        webView.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void onSuccess(final String json) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        dismissCaptchaDialog();
+                        handleCaptchaSuccess(phone, json);
+                    }
+                });
+            }
+
+            @JavascriptInterface
+            public void onError(final String msg) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        txtLoginStatus.setText("验证码加载失败：" + msg);
+                    }
+                });
+            }
+        }, "AndroidBridge");
+
+        String html = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+                + "<meta name='viewport' content='width=device-width,initial-scale=1.0'>"
+                + "<style>body{margin:0;padding:12px;display:flex;justify-content:center;align-items:center;"
+                + "min-height:300px;background:#fff;font-family:sans-serif;}</style>"
+                + "<script src='https://captcha4.geely.com/www/gt4.js'></script></head>"
+                + "<body><div id='cap'>加载滑块中…</div><script>"
+                + "try{"
+                + "initGeetest4({captchaId:'" + GeelyApiClient.GEETEST_CAPTCHA_ID + "',product:'popup'},function(c){"
+                + "document.getElementById('cap').innerHTML='';"
+                + "c.appendTo('#cap');"
+                + "c.onSuccess(function(){var r=c.getValidate();AndroidBridge.onSuccess(JSON.stringify(r));});"
+                + "c.onError(function(e){AndroidBridge.onError(e&&e.msg?e.msg:'error');});"
+                + "});"
+                + "}catch(e){AndroidBridge.onError(e.message||'init error');}"
+                + "</script></body></html>";
+
+        webView.loadDataWithBaseURL(GeelyApiClient.GEETEST_BASE_URL, html, "text/html", "UTF-8", null);
+        container.addView(webView);
+
+        Button closeBtn = new Button(this);
+        closeBtn.setText("取消");
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dismissCaptchaDialog();
+            }
+        });
+        container.addView(closeBtn);
+
+        dialog.setContentView(container);
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void dismissCaptchaDialog() {
+        if (captchaDialog != null && captchaDialog.isShowing()) {
+            try {
+                captchaDialog.dismiss();
+            } catch (Exception ignored) {
+            }
+        }
+        captchaDialog = null;
+    }
+
+    private void handleCaptchaSuccess(final String phone, final String json) {
+        txtLoginStatus.setText("正在校验滑块并发送短信验证码…");
+        btnSendSms.setEnabled(false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject obj = new JSONObject(json);
+                    String lotNumber = obj.optString("lot_number", "");
+                    String captchaOutput = obj.optString("captcha_output", "");
+                    String passToken = obj.optString("pass_token", "");
+                    String genTime = obj.optString("gen_time", "");
+                    String sn = GeelyPreferences.getOrCreateDeviceSn(GeelyConfigActivity.this);
+                    final String certifyId = GeelyApiClient.validateGeetest(
+                            sn, lotNumber, captchaOutput, passToken, genTime);
+                    GeelyApiClient.sendSmsCode(sn, phone, certifyId);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            pendingCertifyId = certifyId;
+                            txtLoginStatus.setText("短信验证码已发送，请查收并输入。");
+                            startSmsCountdown();
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnSendSms.setEnabled(true);
+                            txtLoginStatus.setText("发送失败：" + safeMsg(e));
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void startSmsCountdown() {
+        if (smsTimer != null) {
+            smsTimer.cancel();
+        }
+        smsTimer = new CountDownTimer(60_000L, 1_000L) {
+            @Override
+            public void onTick(long millisUntilFinished) {
+                btnSendSms.setEnabled(false);
+                btnSendSms.setText((millisUntilFinished / 1000L) + "s");
+            }
+
+            @Override
+            public void onFinish() {
+                btnSendSms.setEnabled(true);
+                btnSendSms.setText("获取验证码");
+            }
+        }.start();
+    }
+
+    private void doSmsLogin() {
+        final String phone = editPhone.getText().toString().trim();
+        final String code = editSmsCode.getText().toString().trim();
+        if (!phone.matches("^1\\d{10}$")) {
+            Toast.makeText(this, "请输入正确的手机号", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (code.length() < 4) {
+            Toast.makeText(this, "请输入短信验证码", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (pendingCertifyId.isEmpty() || !phone.equals(pendingPhone)) {
+            Toast.makeText(this, "请先点击“获取验证码”完成滑块验证", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        btnLogin.setEnabled(false);
+        txtLoginStatus.setText("正在登录并查询车辆续航…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String sn = GeelyPreferences.getOrCreateDeviceSn(GeelyConfigActivity.this);
+                    GeelyApiClient.TokenResult tr = GeelyApiClient.smsLogin(
+                            sn, phone, code, pendingCertifyId);
+                    GeelyPreferences.saveAuth(
+                            GeelyConfigActivity.this, phone, tr.token, tr.refreshToken, tr.expireAtMillis);
+                    GeelyApiClient.VehicleInfo car = GeelyApiClient.getPrimaryVehicle(sn, tr.token);
+                    GeelyPreferences.saveVehicle(GeelyConfigActivity.this, car.vin, car.name);
+                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(sn, tr.token, car.vin);
+                    GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
+                    CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnLogin.setEnabled(true);
+                            Toast.makeText(GeelyConfigActivity.this, "登录成功，已获取车辆数据", Toast.LENGTH_SHORT).show();
+                            refreshAccountUi();
+                            updatePreview();
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnLogin.setEnabled(true);
+                            txtLoginStatus.setText("登录失败：" + safeMsg(e));
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void doManualRefresh() {
+        btnRefreshNow.setEnabled(false);
+        btnRefreshNow.setText("刷新中…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = CarRangeWidgetRenderer.fetchAndCacheBlocking(GeelyConfigActivity.this);
+                CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        btnRefreshNow.setEnabled(true);
+                        btnRefreshNow.setText("立即刷新");
+                        refreshAccountUi();
+                        updatePreview();
+                        if (err == null) {
+                            Toast.makeText(GeelyConfigActivity.this, "续航已刷新", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(GeelyConfigActivity.this, "刷新失败：" + err, Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static String maskPhone(String phone) {
+        if (phone == null || phone.length() < 7) {
+            return phone == null ? "" : phone;
+        }
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+    }
+
+    private static String safeMsg(Exception e) {
+        String m = e.getMessage();
+        return (m == null || m.trim().isEmpty()) ? e.getClass().getSimpleName() : m.trim();
+    }
+}
