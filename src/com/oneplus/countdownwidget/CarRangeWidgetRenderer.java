@@ -153,6 +153,9 @@ public final class CarRangeWidgetRenderer {
                 token = tr.token;
                 refreshToken = tr.refreshToken;
                 GeelyPreferences.saveTokenOnly(appCtx, tr.token, tr.refreshToken, tr.expireAtMillis);
+                if (!tr.userId.isEmpty()) {
+                    GeelyPreferences.saveUserId(appCtx, tr.userId);
+                }
             }
             String vin = GeelyPreferences.getVin(appCtx);
             if (vin.isEmpty()) {
@@ -160,9 +163,10 @@ public final class CarRangeWidgetRenderer {
                 vin = car.vin;
                 GeelyPreferences.saveVehicle(appCtx, car.vin, car.name);
             }
+            String openUserId = GeelyPreferences.getUserId(appCtx);
             GeelyFormatter.VehicleStatus status;
             try {
-                status = GeelyApiClient.getVehicleStatus(sn, token, vin);
+                status = GeelyApiClient.getVehicleStatus(sn, token, vin, openUserId);
             } catch (GeelyApiClient.GeelyApiException authEx) {
                 if (!authEx.isAuthError()) {
                     throw authEx;
@@ -170,7 +174,11 @@ public final class CarRangeWidgetRenderer {
                 GeelyApiClient.TokenResult tr = GeelyApiClient.refreshAccessToken(sn, refreshToken, token);
                 token = tr.token;
                 GeelyPreferences.saveTokenOnly(appCtx, tr.token, tr.refreshToken, tr.expireAtMillis);
-                status = GeelyApiClient.getVehicleStatus(sn, token, vin);
+                if (!tr.userId.isEmpty()) {
+                    GeelyPreferences.saveUserId(appCtx, tr.userId);
+                    openUserId = tr.userId;
+                }
+                status = GeelyApiClient.getVehicleStatus(sn, token, vin, openUserId);
             }
             GeelyPreferences.saveStatusCache(appCtx, status);
             return null;

@@ -17,6 +17,7 @@ public final class GeelyPreferences {
     private static final String KEY_TOKEN = "token";
     private static final String KEY_REFRESH_TOKEN = "refresh_token";
     private static final String KEY_EXPIRE_AT = "token_expire_at";
+    private static final String KEY_USER_ID = "user_id";
     private static final String KEY_VIN = "vin";
     private static final String KEY_VEHICLE_NAME = "vehicle_name";
 
@@ -92,6 +93,16 @@ public final class GeelyPreferences {
                 .apply();
     }
 
+    public static void saveUserId(Context context, String userId) {
+        if (userId != null && !userId.trim().isEmpty()) {
+            prefs(context).edit().putString(KEY_USER_ID, userId.trim()).apply();
+        }
+    }
+
+    public static String getUserId(Context context) {
+        return prefs(context).getString(KEY_USER_ID, "");
+    }
+
     public static void saveStatusCache(Context context, GeelyFormatter.VehicleStatus status) {
         prefs(context).edit()
                 .putInt(KEY_RANGE_KM, status.rangeKm)
@@ -113,6 +124,7 @@ public final class GeelyPreferences {
                 .remove(KEY_TOKEN)
                 .remove(KEY_REFRESH_TOKEN)
                 .remove(KEY_EXPIRE_AT)
+                .remove(KEY_USER_ID)
                 .remove(KEY_VIN)
                 .remove(KEY_VEHICLE_NAME)
                 .remove(KEY_RANGE_KM)

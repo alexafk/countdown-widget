@@ -641,13 +641,17 @@ public class GeelyConfigActivity extends Activity {
                             sn, phone, code, pendingCertifyId);
                     GeelyPreferences.saveAuth(
                             GeelyConfigActivity.this, phone, tr.token, tr.refreshToken, tr.expireAtMillis);
+                    if (!tr.userId.isEmpty()) {
+                        GeelyPreferences.saveUserId(GeelyConfigActivity.this, tr.userId);
+                    }
 
                     step = "2/3 获取车辆列表";
                     GeelyApiClient.VehicleInfo car = GeelyApiClient.getPrimaryVehicle(sn, tr.token);
                     GeelyPreferences.saveVehicle(GeelyConfigActivity.this, car.vin, car.name);
 
                     step = "3/3 查询车辆状态";
-                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(sn, tr.token, car.vin);
+                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(
+                            sn, tr.token, car.vin, GeelyPreferences.getUserId(GeelyConfigActivity.this));
                     GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
 
@@ -703,13 +707,17 @@ public class GeelyConfigActivity extends Activity {
                     GeelyPreferences.saveAuth(
                             GeelyConfigActivity.this, "Token登录", tr.token, tr.refreshToken, tr.expireAtMillis);
                     GeelyPreferences.saveDeviceSn(GeelyConfigActivity.this, snInput);
+                    if (!tr.userId.isEmpty()) {
+                        GeelyPreferences.saveUserId(GeelyConfigActivity.this, tr.userId);
+                    }
 
                     step = "2/3 获取车辆列表";
                     GeelyApiClient.VehicleInfo car = GeelyApiClient.getPrimaryVehicle(snInput, tr.token);
                     GeelyPreferences.saveVehicle(GeelyConfigActivity.this, car.vin, car.name);
 
                     step = "3/3 查询车辆状态";
-                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(snInput, tr.token, car.vin);
+                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(
+                            snInput, tr.token, car.vin, GeelyPreferences.getUserId(GeelyConfigActivity.this));
                     GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
 

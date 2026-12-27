@@ -369,6 +369,7 @@ public class CountdownFormatterTest {
                 "sort query params"
         );
         assertEq("mZFLkyvTelC5g8XnyQrpOw==", GeelyFormatter.calculateContentMd5("{}"), "empty json md5");
+        assertEq("1B2M2Y8AsgTpgAmY7PhCfg==", GeelyFormatter.calculateContentMd5(""), "empty body md5");
         String sig = GeelyFormatter.calculateSignature(
                 "POST",
                 "application/json; charset=utf-8",
