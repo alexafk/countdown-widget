@@ -1,8 +1,11 @@
 package com.oneplus.countdownwidget;
 
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -28,6 +31,17 @@ import java.time.ZoneId;
 public class AlarmWidgetConfigActivity extends Activity {
 
     private static final String DEFAULT_ALARM_TITLE = "下一个闹钟";
+
+    private static final String[] ALARM_PACKAGES = new String[] {
+            "com.coloros.alarmclock",
+            "com.oneplus.deskclock",
+            "com.heytap.alarmclock",
+            "com.android.deskclock",
+            "com.google.android.deskclock",
+            "com.miui.clock",
+            "com.huawei.deskclock",
+            "com.sec.android.app.clockpackage"
+    };
 
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
 
@@ -218,6 +232,42 @@ public class AlarmWidgetConfigActivity extends Activity {
         }
     }
 
+    /**
+     * 打开系统闹钟设置（3 级回退：SHOW_ALARMS -> 下一个闹钟 showIntent -> 系统时钟包名启动）。
+     */
+    private void openSystemAlarms() {
+        try {
+            Intent alarmIntent = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+            alarmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(alarmIntent);
+            return;
+        } catch (Exception ignored) {
+        }
+        try {
+            AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+            AlarmManager.AlarmClockInfo info = am != null ? am.getNextAlarmClock() : null;
+            PendingIntent showIntent = info != null ? info.getShowIntent() : null;
+            if (showIntent != null) {
+                showIntent.send();
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        PackageManager pm = getPackageManager();
+        for (String pkg : ALARM_PACKAGES) {
+            try {
+                Intent launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(launch);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        Toast.makeText(this, "无法打开系统闹钟", Toast.LENGTH_SHORT).show();
+    }
+
     private void populateInitialState(WidgetConfig config) {
         String displayTitle = config.title.equals(WidgetConfig.DEFAULT_TITLE) ? DEFAULT_ALARM_TITLE : config.title;
         editTitle.setText(displayTitle);
@@ -262,12 +312,7 @@ public class AlarmWidgetConfigActivity extends Activity {
         findViewById(R.id.btn_open_alarms).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                try {
-                    Intent alarmIntent = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
-                    startActivity(alarmIntent);
-                } catch (Exception e) {
-                    Toast.makeText(AlarmWidgetConfigActivity.this, "无法打开系统闹钟", Toast.LENGTH_SHORT).show();
-                }
+                openSystemAlarms();
             }
         });
 
