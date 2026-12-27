@@ -34,7 +34,7 @@ public final class GeelyApiClient {
     private static final String APP_SECRET_VC = "XfH7OiOe07vorWwvGQdCqh6quYda9yGW";
 
     private static final String APP_VERSION = "1.46.0";
-    private static final String DEVICE_MODEL = "AndroidWidget";
+    private static final String DEVICE_MODEL = "HomeAssistant";
     private static final int TIMEOUT_MS = 15000;
 
     /**
@@ -142,7 +142,8 @@ public final class GeelyApiClient {
     }
 
     /**
-     * 使用手机号 + 短信验证码登录（mobileCodeLogin 端点使用 query params + POST 空对象）。
+     * 使用手机号 + 短信验证码登录。
+     * 先按参考项目使用 query params + POST 空对象；若服务端返回系统繁忙(fail)，自动回退尝试 JSON body 模式。
      */
     public static TokenResult smsLogin(
             String deviceSn, String phone, String smsCode, String certifyId) throws IOException {
@@ -154,11 +155,36 @@ public final class GeelyApiClient {
                 + "&appVersion=" + encode(APP_VERSION)
                 + "&deviceId=" + encode(deviceId)
                 + "&deviceModel=" + encode(DEVICE_MODEL);
-        String path = "/api/v1/login/mobileCodeLogin?" + params;
-        String url = "https://" + HOST_USER + path;
-        String respText = executePost(url, path, "{}", APP_KEY_USER, APP_SECRET_USER, deviceSn, "");
-        JSONObject root = parseBusinessOk(respText, "短信登录失败");
-        return extractTokenResult(root, "");
+        String queryPath = "/api/v1/login/mobileCodeLogin?" + params;
+        String queryUrl = "https://" + HOST_USER + queryPath;
+        try {
+            String respText = executePost(queryUrl, queryPath, "{}", APP_KEY_USER, APP_SECRET_USER, deviceSn, "");
+            JSONObject root = parseBusinessOk(respText, "短信登录失败");
+            return extractTokenResult(root, "");
+        } catch (GeelyApiException firstErr) {
+            if (!"fail".equalsIgnoreCase(firstErr.code)
+                    && (firstErr.getMessage() == null || !firstErr.getMessage().contains("系统繁忙"))) {
+                throw firstErr;
+            }
+            // 回退尝试 JSON body 提交模式
+            String bodyPath = "/api/v1/login/mobileCodeLogin";
+            String bodyUrl = "https://" + HOST_USER + bodyPath;
+            JSONObject bodyObj = new JSONObject();
+            try {
+                bodyObj.put("mobile", phone);
+                bodyObj.put("verificationCode", smsCode);
+                bodyObj.put("certifyId", certifyId);
+                bodyObj.put("deviceType", "android");
+                bodyObj.put("appVersion", APP_VERSION);
+                bodyObj.put("deviceId", deviceId);
+                bodyObj.put("deviceModel", DEVICE_MODEL);
+            } catch (Exception e) {
+                throw firstErr;
+            }
+            String respText = executePost(bodyUrl, bodyPath, bodyObj.toString(), APP_KEY_USER, APP_SECRET_USER, deviceSn, "");
+            JSONObject root = parseBusinessOk(respText, "短信登录失败");
+            return extractTokenResult(root, "");
+        }
     }
 
     /**

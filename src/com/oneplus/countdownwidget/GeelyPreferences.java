@@ -57,6 +57,12 @@ public final class GeelyPreferences {
         return sn;
     }
 
+    public static void saveDeviceSn(Context context, String deviceSn) {
+        if (deviceSn != null && !deviceSn.trim().isEmpty()) {
+            prefs(context).edit().putString(KEY_DEVICE_SN, deviceSn.trim()).apply();
+        }
+    }
+
     public static void saveAuth(Context context, String phone, String token,
                                 String refreshToken, long expireAtMillis) {
         prefs(context).edit()

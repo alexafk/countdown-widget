@@ -61,6 +61,10 @@ public class GeelyConfigActivity extends Activity {
     private Button btnSendSms;
     private TextView txtLoginStatus;
     private Button btnLogin;
+    private View sectionTokenLogin;
+    private EditText editRefreshToken;
+    private EditText editDeviceSn;
+    private Button btnTokenLogin;
 
     private RadioGroup radioInterval;
     private RadioGroup radioTheme;
@@ -140,6 +144,10 @@ public class GeelyConfigActivity extends Activity {
         btnSendSms = findViewById(R.id.btn_send_sms);
         txtLoginStatus = findViewById(R.id.txt_login_status);
         btnLogin = findViewById(R.id.btn_geely_login);
+        sectionTokenLogin = findViewById(R.id.section_token_login);
+        editRefreshToken = findViewById(R.id.edit_geely_refresh_token);
+        editDeviceSn = findViewById(R.id.edit_geely_device_sn);
+        btnTokenLogin = findViewById(R.id.btn_geely_token_login);
 
         radioInterval = findViewById(R.id.radio_car_interval);
         radioTheme = findViewById(R.id.radio_car_theme);
@@ -237,6 +245,21 @@ public class GeelyConfigActivity extends Activity {
             @Override
             public void onClick(View v) {
                 doSmsLogin();
+            }
+        });
+
+        findViewById(R.id.btn_toggle_token_login).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean show = sectionTokenLogin.getVisibility() != View.VISIBLE;
+                sectionTokenLogin.setVisibility(show ? View.VISIBLE : View.GONE);
+            }
+        });
+
+        btnTokenLogin.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doTokenLogin();
             }
         });
 
@@ -650,6 +673,66 @@ public class GeelyConfigActivity extends Activity {
                             if (authSaved) {
                                 Toast.makeText(GeelyConfigActivity.this,
                                         "登录已成功，但" + failedStep + "失败", Toast.LENGTH_LONG).show();
+                                refreshAccountUi();
+                                updatePreview();
+                            } else {
+                                txtLoginStatus.setText("[" + failedStep + "] 失败：" + safeMsg(e));
+                            }
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void doTokenLogin() {
+        final String rt = editRefreshToken.getText().toString().trim();
+        final String snInput = editDeviceSn.getText().toString().trim();
+        if (rt.isEmpty() || snInput.isEmpty()) {
+            Toast.makeText(this, "请输入 refreshToken 和 deviceSN", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        btnTokenLogin.setEnabled(false);
+        txtLoginStatus.setText("正在验证 Token 并读取车辆续航…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String step = "1/3 刷新Token";
+                try {
+                    GeelyApiClient.TokenResult tr = GeelyApiClient.refreshAccessToken(snInput, rt, "");
+                    GeelyPreferences.saveAuth(
+                            GeelyConfigActivity.this, "Token登录", tr.token, tr.refreshToken, tr.expireAtMillis);
+                    GeelyPreferences.saveDeviceSn(GeelyConfigActivity.this, snInput);
+
+                    step = "2/3 获取车辆列表";
+                    GeelyApiClient.VehicleInfo car = GeelyApiClient.getPrimaryVehicle(snInput, tr.token);
+                    GeelyPreferences.saveVehicle(GeelyConfigActivity.this, car.vin, car.name);
+
+                    step = "3/3 查询车辆状态";
+                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(snInput, tr.token, car.vin);
+                    GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
+                    CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnTokenLogin.setEnabled(true);
+                            Toast.makeText(GeelyConfigActivity.this, "Token 登录成功", Toast.LENGTH_SHORT).show();
+                            refreshAccountUi();
+                            updatePreview();
+                        }
+                    });
+                } catch (final Exception e) {
+                    final String failedStep = step;
+                    final boolean authSaved = !failedStep.startsWith("1/3");
+                    if (authSaved) {
+                        GeelyPreferences.saveLastError(GeelyConfigActivity.this, "[" + failedStep + "] " + safeMsg(e));
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnTokenLogin.setEnabled(true);
+                            if (authSaved) {
                                 refreshAccountUi();
                                 updatePreview();
                             } else {
