@@ -35,7 +35,8 @@ public class AlarmMonitorService extends Service {
 
     public static boolean hasMonitoredWidgets(Context context) {
         return AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0
-                || WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(context).length > 0;
+                || WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(context).length > 0
+                || CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(context).length > 0;
     }
 
     /**
@@ -104,9 +105,13 @@ public class AlarmMonitorService extends Service {
         ScreenRefreshMonitor.ensureRegistered(this);
         // 既然服务已在运行，取消冗余的 AlarmManager 定时闹钟，完全交由亮屏/整分钟广播驱动
         AlarmWidgetRenderer.cancelTick(this);
-        if (AlarmWidgetRenderer.isScreenInteractive(this)
-                && AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
-            AlarmWidgetRenderer.updateAllWidgets(this, false, "SERVICE_START");
+        if (AlarmWidgetRenderer.isScreenInteractive(this)) {
+            if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
+                AlarmWidgetRenderer.updateAllWidgets(this, false, "SERVICE_START");
+            }
+            if (CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(this).length > 0) {
+                CarRangeWidgetRenderer.refreshAllIfStale(this, false);
+            }
         }
         return START_STICKY;
     }

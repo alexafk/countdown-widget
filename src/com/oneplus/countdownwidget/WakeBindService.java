@@ -94,9 +94,13 @@ public class WakeBindService extends NotificationListenerService {
         }
         AlarmMonitorService.syncState(this);
         ScreenRefreshMonitor.ensureRegistered(this);
-        if (AlarmWidgetRenderer.isScreenInteractive(this)
-                && AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
-            AlarmWidgetRenderer.updateAllWidgets(this, false, "SYS_BIND");
+        if (AlarmWidgetRenderer.isScreenInteractive(this)) {
+            if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
+                AlarmWidgetRenderer.updateAllWidgets(this, false, "SYS_BIND");
+            }
+            if (CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(this).length > 0) {
+                CarRangeWidgetRenderer.refreshAllIfStale(this, false);
+            }
         }
     }
 

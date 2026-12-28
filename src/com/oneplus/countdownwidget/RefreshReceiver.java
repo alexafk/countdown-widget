@@ -47,6 +47,9 @@ public class RefreshReceiver extends BroadcastReceiver {
             if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(context).length > 0) {
                 AlarmWidgetRenderer.updateAllWidgets(context, false);
             }
+            if (CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(context).length > 0) {
+                CarRangeWidgetRenderer.refreshAllIfStale(context, false);
+            }
             return;
         }
         if ("android.app.action.NEXT_ALARM_CLOCK_CHANGED".equals(action)) {

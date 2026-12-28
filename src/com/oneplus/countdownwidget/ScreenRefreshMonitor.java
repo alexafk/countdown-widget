@@ -275,6 +275,9 @@ public final class ScreenRefreshMonitor {
                 if (hasActiveWeatherWidgets(appCtx)) {
                     WeatherWidgetRenderer.refreshAllIfStale(appCtx, false);
                 }
+                if (hasActiveCarWidgets(appCtx)) {
+                    CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false);
+                }
                 scheduleInProcessMinuteTick(appCtx);
             }
         };
