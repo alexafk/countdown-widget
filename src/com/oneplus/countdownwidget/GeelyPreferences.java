@@ -33,10 +33,11 @@ public final class GeelyPreferences {
     private static final String KEY_LAST_ERROR = "last_error";
 
     private static final String KEY_REFRESH_INTERVAL = "refresh_interval_min";
+    private static final String KEY_REFRESH_INTERVAL_V2 = "refresh_interval_min_v2";
 
     private static final String W_PREFIX = "cw_";
 
-    public static final int DEFAULT_REFRESH_MINUTES = 30;
+    public static final int DEFAULT_REFRESH_MINUTES = 1;
     public static final int DEFAULT_THEME = WidgetConfig.THEME_TRANSPARENT;
     public static final int DEFAULT_BG_ALPHA = 55;
     public static final int DEFAULT_ACCENT_INDEX = 4; // 纯白
@@ -234,19 +235,24 @@ public final class GeelyPreferences {
     }
 
     public static int getRefreshIntervalMinutes(Context context) {
-        return prefs(context).getInt(KEY_REFRESH_INTERVAL, DEFAULT_REFRESH_MINUTES);
+        return Math.max(1, prefs(context).getInt(KEY_REFRESH_INTERVAL_V2, DEFAULT_REFRESH_MINUTES));
     }
 
     public static void setRefreshIntervalMinutes(Context context, int minutes) {
-        prefs(context).edit().putInt(KEY_REFRESH_INTERVAL, Math.max(5, minutes)).apply();
+        prefs(context).edit().putInt(KEY_REFRESH_INTERVAL_V2, Math.max(1, minutes)).apply();
     }
 
     public static boolean isStale(Context context, long nowMillis) {
+        return isStale(context, nowMillis, 1);
+    }
+
+    public static boolean isStale(Context context, long nowMillis, int minMinutesFloor) {
         long updatedAt = getUpdatedAt(context);
         if (updatedAt <= 0L) {
             return true;
         }
-        long intervalMs = getRefreshIntervalMinutes(context) * 60_000L;
+        int effectiveMin = Math.max(getRefreshIntervalMinutes(context), Math.max(1, minMinutesFloor));
+        long intervalMs = effectiveMin * 60_000L;
         return (nowMillis - updatedAt) >= intervalMs;
     }
 

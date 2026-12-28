@@ -23,7 +23,9 @@ public final class CarRangeWidgetRenderer {
 
     private static final int REQUEST_CODE_CONFIG_BASE = 60000;
     private static final long TOKEN_REFRESH_BUFFER_MS = 5 * 60_000L;
+    private static final long MIN_ATTEMPT_COOLDOWN_MS = 60_000L;
     private static final AtomicBoolean FETCHING = new AtomicBoolean(false);
+    private static volatile long lastAttemptAtMs = 0L;
 
     private CarRangeWidgetRenderer() {
     }
@@ -109,6 +111,11 @@ public final class CarRangeWidgetRenderer {
     }
 
     public static void refreshAllIfStale(final Context context, final boolean force) {
+        refreshAllIfStale(context, force, "AUTO", 1);
+    }
+
+    public static void refreshAllIfStale(final Context context, final boolean force,
+                                         final String source, final int minIntervalMinutes) {
         final Context appCtx = context.getApplicationContext();
         if (!GeelyPreferences.isLoggedIn(appCtx)) {
             return;
@@ -116,18 +123,35 @@ public final class CarRangeWidgetRenderer {
         if (getAllPlacedCarWidgetIds(appCtx).length == 0 && !force) {
             return;
         }
-        if (!force && !GeelyPreferences.isStale(appCtx, System.currentTimeMillis())) {
-            return;
+        long now = System.currentTimeMillis();
+        if (!force) {
+            if (!GeelyPreferences.isStale(appCtx, now, minIntervalMinutes)) {
+                return;
+            }
+            if ((now - lastAttemptAtMs) < MIN_ATTEMPT_COOLDOWN_MS) {
+                return;
+            }
         }
         if (!FETCHING.compareAndSet(false, true)) {
             return;
         }
+        lastAttemptAtMs = System.currentTimeMillis();
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    fetchAndCacheBlocking(appCtx);
+                    String err = fetchAndCacheBlocking(appCtx);
                     renderAllFromCache(appCtx);
+                    if (err == null) {
+                        int range = GeelyPreferences.getRangeKm(appCtx);
+                        int soc = GeelyPreferences.getBatteryPercent(appCtx);
+                        int mins = GeelyPreferences.getMinutesToFull(appCtx);
+                        RefreshDiagnostics.recordEvent(appCtx, source,
+                                "续航 -> " + GeelyFormatter.formatRangeNumber(range)
+                                        + "KM " + GeelyFormatter.formatSubLine(soc, mins));
+                    } else {
+                        RefreshDiagnostics.recordEvent(appCtx, source, "续航刷新失败：" + err);
+                    }
                 } finally {
                     FETCHING.set(false);
                 }

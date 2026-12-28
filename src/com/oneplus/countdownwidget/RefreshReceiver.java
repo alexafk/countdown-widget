@@ -48,7 +48,7 @@ public class RefreshReceiver extends BroadcastReceiver {
                 AlarmWidgetRenderer.updateAllWidgets(context, false);
             }
             if (CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(context).length > 0) {
-                CarRangeWidgetRenderer.refreshAllIfStale(context, false);
+                CarRangeWidgetRenderer.refreshAllIfStale(context, false, "USER_PRESENT", 1);
             }
             return;
         }

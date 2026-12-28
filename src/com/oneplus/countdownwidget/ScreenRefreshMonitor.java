@@ -124,7 +124,7 @@ public final class ScreenRefreshMonitor {
                 WeatherWidgetRenderer.refreshAllIfStale(context, false);
             }
             if (hasActiveCarWidgets(context)) {
-                CarRangeWidgetRenderer.refreshAllIfStale(context, false);
+                CarRangeWidgetRenderer.refreshAllIfStale(context, false, "TIME_TICK", 15);
             }
         }
     };
@@ -178,7 +178,7 @@ public final class ScreenRefreshMonitor {
             WeatherWidgetRenderer.refreshAllIfStale(appCtx, false);
         }
         if (hasActiveCarWidgets(appCtx)) {
-            CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false);
+            CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false, source, 1);
         }
     }
 
@@ -276,7 +276,7 @@ public final class ScreenRefreshMonitor {
                     WeatherWidgetRenderer.refreshAllIfStale(appCtx, false);
                 }
                 if (hasActiveCarWidgets(appCtx)) {
-                    CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false);
+                    CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false, "TIME_TICK", 15);
                 }
                 scheduleInProcessMinuteTick(appCtx);
             }

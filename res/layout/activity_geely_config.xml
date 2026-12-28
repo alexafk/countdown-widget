@@ -301,7 +301,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:text="亮屏自动刷新间隔（熄屏不刷新）"
+            android:text="亮屏自动刷新冷却（不到间隔不刷，熄屏不刷）"
             android:textColor="@color/text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -312,6 +312,24 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/car_interval_1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="1分钟"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <RadioButton
+                android:id="@+id/car_interval_5"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="5分钟"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
 
             <RadioButton
                 android:id="@+id/car_interval_15"
@@ -328,15 +346,6 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="30分钟"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp" />
-
-            <RadioButton
-                android:id="@+id/car_interval_60"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="60分钟"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
         </RadioGroup>

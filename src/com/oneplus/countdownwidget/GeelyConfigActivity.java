@@ -210,10 +210,12 @@ public class GeelyConfigActivity extends Activity {
     }
 
     private void populateState() {
-        if (selectedInterval <= 15) {
+        if (selectedInterval <= 1) {
+            ((RadioButton) findViewById(R.id.car_interval_1)).setChecked(true);
+        } else if (selectedInterval <= 5) {
+            ((RadioButton) findViewById(R.id.car_interval_5)).setChecked(true);
+        } else if (selectedInterval <= 15) {
             ((RadioButton) findViewById(R.id.car_interval_15)).setChecked(true);
-        } else if (selectedInterval >= 60) {
-            ((RadioButton) findViewById(R.id.car_interval_60)).setChecked(true);
         } else {
             ((RadioButton) findViewById(R.id.car_interval_30)).setChecked(true);
         }
@@ -292,10 +294,12 @@ public class GeelyConfigActivity extends Activity {
         radioInterval.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(RadioGroup group, int checkedId) {
-                if (checkedId == R.id.car_interval_15) {
+                if (checkedId == R.id.car_interval_1) {
+                    selectedInterval = 1;
+                } else if (checkedId == R.id.car_interval_5) {
+                    selectedInterval = 5;
+                } else if (checkedId == R.id.car_interval_15) {
                     selectedInterval = 15;
-                } else if (checkedId == R.id.car_interval_60) {
-                    selectedInterval = 60;
                 } else {
                     selectedInterval = 30;
                 }

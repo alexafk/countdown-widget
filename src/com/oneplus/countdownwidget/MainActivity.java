@@ -119,7 +119,10 @@ public class MainActivity extends Activity {
                 if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(MainActivity.this).length > 0) {
                     AlarmWidgetRenderer.updateAllWidgets(MainActivity.this, false, "MANUAL");
                 }
-                Toast.makeText(MainActivity.this, "已触发亮屏服务与闹钟刷新", Toast.LENGTH_SHORT).show();
+                if (CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(MainActivity.this).length > 0) {
+                    CarRangeWidgetRenderer.refreshAllIfStale(MainActivity.this, true, "MANUAL", 1);
+                }
+                Toast.makeText(MainActivity.this, "已触发亮屏服务与小组件刷新", Toast.LENGTH_SHORT).show();
                 refreshRefreshStatusCard();
                 new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
                     @Override
@@ -309,8 +312,9 @@ public class MainActivity extends Activity {
         int[] countdownIds = WidgetRenderer.getAllPlacedWidgetIds(this);
         int[] alarmIds = AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this);
         int[] weatherIds = WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(this);
+        int[] carIds = CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(this);
 
-        if (countdownIds.length == 0 && alarmIds.length == 0 && weatherIds.length == 0) {
+        if (countdownIds.length == 0 && alarmIds.length == 0 && weatherIds.length == 0 && carIds.length == 0) {
             emptyHint.setVisibility(View.VISIBLE);
             return;
         }
@@ -353,6 +357,22 @@ public class MainActivity extends Activity {
                     detail + " · 每" + wcfg.refreshIntervalMinutes + "分钟亮屏刷新",
                     summary,
                     WeatherWidgetConfigActivity.class, widgetId);
+        }
+
+        boolean geelyLoggedIn = GeelyPreferences.isLoggedIn(this);
+        String carName = GeelyPreferences.getVehicleName(this);
+        int carRange = GeelyPreferences.getRangeKm(this);
+        int carSoc = GeelyPreferences.getBatteryPercent(this);
+        int carMins = GeelyPreferences.getMinutesToFull(this);
+        int carInterval = GeelyPreferences.getRefreshIntervalMinutes(this);
+        for (final int widgetId : carIds) {
+            WidgetConfig carStyle = GeelyPreferences.loadWidgetStyle(this, widgetId);
+            String subtitle = geelyLoggedIn
+                    ? (GeelyFormatter.formatSubLine(carSoc, carMins) + " · 亮屏冷却" + carInterval + "分钟")
+                    : "未登录 · 点击绑定车辆";
+            String rightValue = GeelyFormatter.formatRangeNumber(carRange) + " KM";
+            addWidgetRow(density, carStyle, "车辆续航 · " + carName,
+                    subtitle, rightValue, GeelyConfigActivity.class, widgetId);
         }
     }
 
