@@ -20,6 +20,10 @@ public final class GeelyPreferences {
     private static final String KEY_USER_ID = "user_id";
     private static final String KEY_VIN = "vin";
     private static final String KEY_VEHICLE_NAME = "vehicle_name";
+    private static final String KEY_USE_XCHANGER = "use_xchanger";
+    private static final String KEY_XCHANGER_JWT = "xchanger_jwt";
+    private static final String KEY_XCHANGER_UID = "xchanger_uid";
+    private static final String KEY_XCHANGER_EXPIRE_AT = "xchanger_expire_at";
 
     private static final String KEY_RANGE_KM = "range_km";
     private static final String KEY_BATTERY_PERCENT = "battery_percent";
@@ -127,12 +131,52 @@ public final class GeelyPreferences {
                 .remove(KEY_USER_ID)
                 .remove(KEY_VIN)
                 .remove(KEY_VEHICLE_NAME)
+                .remove(KEY_USE_XCHANGER)
+                .remove(KEY_XCHANGER_JWT)
+                .remove(KEY_XCHANGER_UID)
+                .remove(KEY_XCHANGER_EXPIRE_AT)
                 .remove(KEY_RANGE_KM)
                 .remove(KEY_BATTERY_PERCENT)
                 .remove(KEY_MINUTES_TO_FULL)
                 .remove(KEY_ODOMETER_KM)
                 .remove(KEY_UPDATED_AT)
                 .remove(KEY_LAST_ERROR)
+                .apply();
+    }
+
+    public static boolean isUseXchanger(Context context) {
+        return prefs(context).getBoolean(KEY_USE_XCHANGER, false);
+    }
+
+    public static void setUseXchanger(Context context, boolean useXchanger) {
+        prefs(context).edit().putBoolean(KEY_USE_XCHANGER, useXchanger).apply();
+    }
+
+    public static String getXchangerJwt(Context context) {
+        return prefs(context).getString(KEY_XCHANGER_JWT, "");
+    }
+
+    public static String getXchangerUserId(Context context) {
+        return prefs(context).getString(KEY_XCHANGER_UID, "");
+    }
+
+    public static long getXchangerExpireAt(Context context) {
+        return prefs(context).getLong(KEY_XCHANGER_EXPIRE_AT, 0L);
+    }
+
+    public static void saveXchangerSession(Context context, String jwt, String userId, long expireAtMillis) {
+        prefs(context).edit()
+                .putString(KEY_XCHANGER_JWT, jwt == null ? "" : jwt.trim())
+                .putString(KEY_XCHANGER_UID, userId == null ? "" : userId.trim())
+                .putLong(KEY_XCHANGER_EXPIRE_AT, expireAtMillis)
+                .apply();
+    }
+
+    public static void clearXchangerSession(Context context) {
+        prefs(context).edit()
+                .remove(KEY_XCHANGER_JWT)
+                .remove(KEY_XCHANGER_UID)
+                .remove(KEY_XCHANGER_EXPIRE_AT)
                 .apply();
     }
 

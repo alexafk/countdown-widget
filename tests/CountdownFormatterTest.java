@@ -420,6 +420,31 @@ public class CountdownFormatterTest {
                         "bVy52qsT6U5ElPOZN4vTkhnMdzedMjx6"
                 ),
                 "ios galaxy signature with token");
+        assertEq(0, GeelyFormatter.sanitizeMinutesToFull(-1), "sanitize negative minutes");
+        assertEq(0, GeelyFormatter.sanitizeMinutesToFull(0), "sanitize zero minutes");
+        assertEq(45, GeelyFormatter.sanitizeMinutesToFull(45), "sanitize valid minutes");
+        assertEq(0, GeelyFormatter.sanitizeMinutesToFull(2047), "sanitize sentinel 2047");
+        assertEq(0, GeelyFormatter.sanitizeMinutesToFull(65535), "sanitize sentinel 65535");
+        assertEq("nuufMLxP5oE4O06AMn4DoIWbqok=",
+                GeelyFormatter.calculateXchangerSignature(
+                        "POST",
+                        "/auth/account/session/secure?identity_type=geelygalaxy",
+                        "1767225600000",
+                        "abc-123456789012ABCDEFG1767225600000",
+                        "{\"authCode\":\"code123\"}",
+                        "8c5d1f3a09e6b427d0c23a8f59b47e21"
+                ),
+                "xchanger post signature");
+        assertEq("fgzzIwFYVDAJGl2A0szJMtwGvuA=",
+                GeelyFormatter.calculateXchangerSignature(
+                        "GET",
+                        "/remote-control/vehicle/status/TESTVIN0000000001?userId=42&latest=&target=",
+                        "1767225600000",
+                        "def-123456789012HIJKLMN1767225600000",
+                        "",
+                        "8c5d1f3a09e6b427d0c23a8f59b47e21"
+                ),
+                "xchanger get signature");
 
         // 应用内更新语义化版本比较测试
         assertEq(true, VersionChecker.isNewerVersion("v1.11.0", "1.10.0"), "minor version newer");

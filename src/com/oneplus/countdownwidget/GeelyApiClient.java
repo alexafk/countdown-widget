@@ -13,9 +13,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 
@@ -39,6 +41,16 @@ public final class GeelyApiClient {
 
     private static final String APP_KEY_VC = "204373120";
     private static final String APP_SECRET_VC = "XfH7OiOe07vorWwvGQdCqh6quYda9yGW";
+
+    // XCHANGER 平台配置（用于 VC 返回 B00000 的车型，如星愿/L7 等）
+    private static final String XCHANGER_USER_HOST = "user-api.xchanger.cn";
+    private static final String XCHANGER_DEVICE_HOST = "device-api.xchanger.cn";
+    private static final String XCHANGER_APP_ID = "galaxy_SDK_new";
+    private static final String XCHANGER_OPERATOR_CODE = "geelygalaxy";
+    private static final String XCHANGER_CLIENT_ID = "EPLUS0000APP00IN2020263250667542";
+    private static final String XCHANGER_SIGN_SECRET = "8c5d1f3a09e6b427d0c23a8f59b47e21";
+    private static final String XCHANGER_OAUTH_CLIENT_ID = "30000022";
+    private static final Random RANDOM = new Random();
 
     private static final String TAG = "GeelyApi";
     private static final String APP_VERSION = "1.56.1";
@@ -78,6 +90,21 @@ public final class GeelyApiClient {
         public VehicleInfo(String vin, String name) {
             this.vin = vin;
             this.name = name;
+        }
+    }
+
+    /**
+     * XCHANGER 平台会话凭证（仅内存/私有存储使用，严禁输出日志）。
+     */
+    public static final class XchangerSession {
+        public final String jwt;
+        public final String userId;
+        public final long expireAtMillis;
+
+        public XchangerSession(String jwt, String userId, long expireAtMillis) {
+            this.jwt = jwt == null ? "" : jwt;
+            this.userId = userId == null ? "" : userId;
+            this.expireAtMillis = expireAtMillis;
         }
     }
 
@@ -300,10 +327,8 @@ public final class GeelyApiClient {
         int rangeKm = readOptionalInt(basic, "distanceToEmptyOnBatteryOnly");
         int odometerKm = readOptionalInt(basic, "odometer");
         int batteryPercent = readOptionalInt(battery, "chargeLevel");
-        int minutesToFull = readOptionalInt(battery, "timeToFullyCharged");
-        if (minutesToFull < 0) {
-            minutesToFull = 0;
-        }
+        int minutesToFull = GeelyFormatter.sanitizeMinutesToFull(
+                readOptionalInt(battery, "timeToFullyCharged"));
         double interiorTemp = readOptionalDouble(env, "interiorTemp");
         double exteriorTemp = readOptionalDouble(env, "exteriorTemp");
 
@@ -311,6 +336,207 @@ public final class GeelyApiClient {
                 rangeKm, batteryPercent, minutesToFull, odometerKm,
                 interiorTemp, exteriorTemp, System.currentTimeMillis()
         );
+    }
+
+    /**
+     * 通过 USP token 获取 XCHANGER 所需的 OAuth authCode（优先 iOS 通道，失败回退 Android）。
+     */
+    public static String getXchangerOAuthCode(String deviceSn, String token, String glUserId) throws IOException {
+        String path = "/api/v1/oauth2/code?client_id=" + XCHANGER_OAUTH_CLIENT_ID
+                + "&isDestruction=false&response_type=code&scope=snsapiMobile,snsapiUserinfo&state=1";
+        String respText;
+        try {
+            respText = executeIosGalaxyRequest("GET", path, "", glUserId, token);
+        } catch (IOException iosErr) {
+            Log.w(TAG, "getXchangerOAuthCode iOS failed, fallback Android: " + iosErr.getMessage());
+            String url = "https://" + HOST_USER + path;
+            respText = executeGet(url, path, APP_KEY_USER, APP_SECRET_USER, deviceSn, token);
+        }
+        JSONObject root = parseBusinessOk(respText, "获取 XCHANGER 授权码失败");
+        JSONObject data = root.optJSONObject("data");
+        String code = data != null ? data.optString("code", "").trim() : "";
+        if (code.isEmpty()) {
+            throw new GeelyApiException("XCHANGER 授权响应缺少 code");
+        }
+        return code;
+    }
+
+    /**
+     * 使用 OAuth authCode 换取 XCHANGER 平台 JWT 与 userId。
+     */
+    public static XchangerSession exchangeXchangerSession(
+            String deviceSn, String token, String glUserId) throws IOException {
+        String authCode = getXchangerOAuthCode(deviceSn, token, glUserId);
+        String path = "/auth/account/session/secure?identity_type=geelygalaxy";
+        JSONObject bodyObj = new JSONObject();
+        try {
+            bodyObj.put("authCode", authCode);
+        } catch (Exception e) {
+            throw new GeelyApiException("构造 XCHANGER 会话请求失败");
+        }
+        String respText = executeXchangerRequest(
+                "POST", XCHANGER_USER_HOST, path, bodyObj.toString(), deviceSn, null);
+        JSONObject root = parseXchangerOk(respText, "获取 XCHANGER 会话失败");
+        JSONObject data = root.optJSONObject("data");
+        if (data == null) {
+            throw new GeelyApiException("XCHANGER 会话响应为空");
+        }
+        String jwt = data.optString("accessToken", "").trim();
+        if (jwt.isEmpty()) {
+            throw new GeelyApiException("XCHANGER 响应缺少 accessToken");
+        }
+        String uid = data.optString("userId", "").trim();
+        long expireAtMillis = parseJwtExpireAtMillis(jwt);
+        return new XchangerSession(jwt, uid, expireAtMillis);
+    }
+
+    /**
+     * 通过 XCHANGER 平台查询指定 VIN 的车辆状态（只读）。
+     */
+    public static GeelyFormatter.VehicleStatus getXchangerVehicleStatus(
+            String deviceSn, String xchangerJwt, String xchangerUserId, String vin) throws IOException {
+        String uid = xchangerUserId == null ? "" : xchangerUserId.trim();
+        String path = "/remote-control/vehicle/status/" + vin
+                + "?userId=" + encode(uid) + "&latest=&target=";
+        Map<String, String> extraHeaders = new HashMap<>();
+        extraHeaders.put("authorization", xchangerJwt);
+        extraHeaders.put("x-client-id", XCHANGER_CLIENT_ID);
+        extraHeaders.put("x-vehicle-identifier", vin);
+
+        String respText = executeXchangerRequest(
+                "GET", XCHANGER_DEVICE_HOST, path, "", deviceSn, extraHeaders);
+        JSONObject root = parseXchangerOk(respText, "获取 XCHANGER 车辆状态失败");
+        JSONObject data = root.optJSONObject("data");
+        JSONObject vs = data != null ? data.optJSONObject("vehicleStatus") : null;
+        if (vs == null) {
+            throw new GeelyApiException("XCHANGER 车辆状态为空");
+        }
+        JSONObject basic = vs.optJSONObject("basicVehicleStatus");
+        JSONObject additional = vs.optJSONObject("additionalVehicleStatus");
+        JSONObject ev = additional != null ? additional.optJSONObject("electricVehicleStatus") : null;
+        JSONObject maintenance = additional != null ? additional.optJSONObject("maintenanceStatus") : null;
+        JSONObject climate = additional != null ? additional.optJSONObject("climateStatus") : null;
+
+        int rangeKm = readOptionalInt(ev, "distanceToEmptyOnBatteryOnly");
+        if (rangeKm < 0) {
+            rangeKm = readOptionalInt(basic, "distanceToEmpty");
+        }
+        int batteryPercent = readOptionalInt(ev, "chargeLevel");
+        int minutesToFull = GeelyFormatter.sanitizeMinutesToFull(
+                readOptionalInt(ev, "timeToFullyCharged"));
+        int odometerKm = readOptionalInt(maintenance, "odometer");
+        double interiorTemp = readOptionalDouble(climate, "interiorTemp");
+        double exteriorTemp = readOptionalDouble(climate, "exteriorTemp");
+
+        return new GeelyFormatter.VehicleStatus(
+                rangeKm, batteryPercent, minutesToFull, odometerKm,
+                interiorTemp, exteriorTemp, System.currentTimeMillis()
+        );
+    }
+
+    private static JSONObject parseXchangerOk(String respText, String fallbackMsg) throws GeelyApiException {
+        try {
+            JSONObject root = new JSONObject(respText);
+            String code = root.optString("code", "").trim();
+            if ("1000".equals(code)) {
+                return root;
+            }
+            if ("1402".equals(code)) {
+                throw new GeelyApiException("1402", "XCHANGER JWT 已失效 (1402)");
+            }
+            String msg = firstNonEmpty(root.optString("message", ""), root.optString("msg", ""), fallbackMsg);
+            throw new GeelyApiException(code, msg + (code.isEmpty() ? "" : " (" + code + ")"));
+        } catch (GeelyApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new GeelyApiException(fallbackMsg + "：响应解析失败");
+        }
+    }
+
+    private static long parseJwtExpireAtMillis(String jwt) {
+        try {
+            String[] parts = jwt.split("\\.");
+            if (parts.length >= 2) {
+                byte[] decoded = Base64.getUrlDecoder().decode(parts[1]);
+                JSONObject payload = new JSONObject(new String(decoded, StandardCharsets.UTF_8));
+                long expSec = payload.optLong("exp", 0L);
+                if (expSec > 0L) {
+                    return expSec * 1000L;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return System.currentTimeMillis() + 90L * 86400_000L;
+    }
+
+    private static String generateXchangerNonce(String timestampMs) {
+        String hex = "0123456789abcdef";
+        String alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        StringBuilder sb = new StringBuilder(38);
+        for (int i = 0; i < 3; i++) {
+            sb.append(hex.charAt(RANDOM.nextInt(hex.length())));
+        }
+        sb.append('-');
+        for (int i = 0; i < 12; i++) {
+            sb.append(hex.charAt(RANDOM.nextInt(hex.length())));
+        }
+        for (int i = 0; i < 7; i++) {
+            sb.append(alnum.charAt(RANDOM.nextInt(alnum.length())));
+        }
+        sb.append(timestampMs);
+        return sb.toString();
+    }
+
+    private static String executeXchangerRequest(
+            String method, String host, String path, String body,
+            String deviceSn, Map<String, String> extraHeaders) throws IOException {
+        String safeBody = body == null ? "" : body;
+        String ts = Long.toString(System.currentTimeMillis());
+        String nonce = generateXchangerNonce(ts);
+        String sig = GeelyFormatter.calculateXchangerSignature(
+                method, path, ts, nonce, safeBody, XCHANGER_SIGN_SECRET);
+
+        HttpURLConnection conn = (HttpURLConnection) new URL("https://" + host + path).openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(TIMEOUT_MS);
+        conn.setReadTimeout(TIMEOUT_MS);
+        conn.setRequestProperty("host", host);
+        conn.setRequestProperty("x-app-id", XCHANGER_APP_ID);
+        conn.setRequestProperty("accept", "application/json;responseformat=3");
+        conn.setRequestProperty("x-agent-type", "android");
+        conn.setRequestProperty("x-device-type", "mobile");
+        conn.setRequestProperty("x-operator-code", XCHANGER_OPERATOR_CODE);
+        conn.setRequestProperty("x-device-identifier", deviceSn == null ? "" : deviceSn);
+        conn.setRequestProperty("x-env-type", "production");
+        conn.setRequestProperty("accept-encoding", "identity");
+        conn.setRequestProperty("x-version", "geelygalaxyNew");
+        conn.setRequestProperty("x-timezone", "Asia/Shanghai");
+        conn.setRequestProperty("accept-language", "zh_CN");
+        conn.setRequestProperty("x-api-signature-version", "1.0");
+        conn.setRequestProperty("x-api-signature-nonce", nonce);
+        conn.setRequestProperty("content-type", "application/json; charset=utf-8");
+        conn.setRequestProperty("user-agent", "okhttp/4.9.3");
+        conn.setRequestProperty("x-signature", sig);
+        conn.setRequestProperty("x-timestamp", ts);
+        if (extraHeaders != null) {
+            for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    conn.setRequestProperty(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        if ("POST".equals(method)) {
+            conn.setDoOutput(true);
+            byte[] payload = safeBody.getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(payload.length);
+            try (OutputStream os = conn.getOutputStream()) {
+                if (payload.length > 0) {
+                    os.write(payload);
+                }
+                os.flush();
+            }
+        }
+        return readResponse(conn, "xchanger-" + method.toLowerCase(Locale.US), path);
     }
 
     private static TokenResult extractTokenResult(JSONObject root, String fallbackRefreshToken) throws GeelyApiException {
@@ -629,14 +855,19 @@ public final class GeelyApiClient {
     }
 
     /**
-     * 去除 URL query 参数，避免诊断日志泄露手机号、验证码或 token。
+     * 去除 URL query 参数并对路径中的 VIN 脱敏，避免诊断日志泄露敏感信息。
      */
     private static String stripQuery(String path) {
         if (path == null) {
             return "";
         }
         int q = path.indexOf('?');
-        return q >= 0 ? path.substring(0, q) : path;
+        String clean = q >= 0 ? path.substring(0, q) : path;
+        String prefix = "/remote-control/vehicle/status/";
+        if (clean.startsWith(prefix) && clean.length() > prefix.length()) {
+            return prefix + "<vin>";
+        }
+        return clean;
     }
 
     /**

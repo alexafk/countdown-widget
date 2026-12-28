@@ -661,8 +661,9 @@ public class GeelyConfigActivity extends Activity {
                     GeelyPreferences.saveVehicle(GeelyConfigActivity.this, car.vin, car.name);
 
                     step = "3/3 查询车辆状态";
-                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(
-                            sn, tr.token, car.vin, GeelyPreferences.getUserId(GeelyConfigActivity.this));
+                    GeelyFormatter.VehicleStatus status = CarRangeWidgetRenderer.fetchStatusWithXchangerFallback(
+                            GeelyConfigActivity.this, sn, tr.token, car.vin,
+                            GeelyPreferences.getUserId(GeelyConfigActivity.this));
                     GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
 
@@ -727,8 +728,9 @@ public class GeelyConfigActivity extends Activity {
                     GeelyPreferences.saveVehicle(GeelyConfigActivity.this, car.vin, car.name);
 
                     step = "3/3 查询车辆状态";
-                    GeelyFormatter.VehicleStatus status = GeelyApiClient.getVehicleStatus(
-                            snInput, tr.token, car.vin, GeelyPreferences.getUserId(GeelyConfigActivity.this));
+                    GeelyFormatter.VehicleStatus status = CarRangeWidgetRenderer.fetchStatusWithXchangerFallback(
+                            GeelyConfigActivity.this, snInput, tr.token, car.vin,
+                            GeelyPreferences.getUserId(GeelyConfigActivity.this));
                     GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
 
@@ -791,7 +793,7 @@ public class GeelyConfigActivity extends Activity {
     }
 
     private static String maskPhone(String phone) {
-        if (phone == null || phone.length() < 7) {
+        if (phone == null || !phone.matches("^1\\d{10}$")) {
             return phone == null ? "" : phone;
         }
         return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);

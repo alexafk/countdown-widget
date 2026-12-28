@@ -248,6 +248,65 @@ public final class GeelyFormatter {
     }
 
     /**
+     * 清洗充电剩余分钟数：将 <=0 或 >=2000（如 2047/65535 等未充电无效哨兵值）规整为 0。
+     */
+    public static int sanitizeMinutesToFull(int rawMinutes) {
+        if (rawMinutes <= 0 || rawMinutes >= 2000) {
+            return 0;
+        }
+        return rawMinutes;
+    }
+
+    /**
+     * 计算 XCHANGER 平台 HMAC-SHA1 签名（对齐 lyj5812/geely-galaxy _xchanger_sign）。
+     */
+    public static String calculateXchangerSignature(
+            String method,
+            String path,
+            String timestamp,
+            String nonce,
+            String body,
+            String signSecret) {
+        String accept = "application/json;responseformat=3";
+        String contentMd5 = calculateContentMd5(body == null ? "" : body);
+        String basePath = path == null ? "" : path;
+        String sortedQuery = "";
+        int qIdx = basePath.indexOf('?');
+        if (qIdx >= 0) {
+            String query = basePath.substring(qIdx + 1);
+            basePath = basePath.substring(0, qIdx);
+            if (!query.isEmpty()) {
+                String[] parts = query.split("&");
+                Arrays.sort(parts);
+                StringBuilder qb = new StringBuilder();
+                for (int i = 0; i < parts.length; i++) {
+                    if (i > 0) {
+                        qb.append('&');
+                    }
+                    qb.append(parts[i]);
+                }
+                sortedQuery = qb.toString();
+            }
+        }
+        String stringToSign = accept + "\n"
+                + "x-api-signature-nonce:" + nonce + "\n"
+                + "x-api-signature-version:1.0\n\n"
+                + sortedQuery + "\n"
+                + contentMd5 + "\n"
+                + timestamp + "\n"
+                + method + "\n"
+                + basePath;
+        try {
+            Mac mac = Mac.getInstance("HmacSHA1");
+            mac.init(new SecretKeySpec(signSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA1"));
+            byte[] raw = mac.doFinal(stringToSign.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(raw);
+        } catch (Exception e) {
+            throw new IllegalStateException("XCHANGER HMAC-SHA1 签名计算失败", e);
+        }
+    }
+
+    /**
      * 计算 MD5 小写 hex 字符串（用于生成 deviceId）。
      */
     public static String md5Hex(String input) {

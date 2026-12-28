@@ -11,6 +11,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -166,7 +167,7 @@ public final class CarRangeWidgetRenderer {
             String openUserId = GeelyPreferences.getUserId(appCtx);
             GeelyFormatter.VehicleStatus status;
             try {
-                status = GeelyApiClient.getVehicleStatus(sn, token, vin, openUserId);
+                status = fetchStatusWithXchangerFallback(appCtx, sn, token, vin, openUserId);
             } catch (GeelyApiClient.GeelyApiException authEx) {
                 if (!authEx.isAuthError()) {
                     throw authEx;
@@ -178,7 +179,7 @@ public final class CarRangeWidgetRenderer {
                     GeelyPreferences.saveUserId(appCtx, tr.userId);
                     openUserId = tr.userId;
                 }
-                status = GeelyApiClient.getVehicleStatus(sn, token, vin, openUserId);
+                status = fetchStatusWithXchangerFallback(appCtx, sn, token, vin, openUserId);
             }
             GeelyPreferences.saveStatusCache(appCtx, status);
             return null;
@@ -189,6 +190,55 @@ public final class CarRangeWidgetRenderer {
             }
             GeelyPreferences.saveLastError(appCtx, msg.trim());
             return msg.trim();
+        }
+    }
+
+    /**
+     * 智能查询车辆状态：若已标记为 XCHANGER 车型则直接走 XCHANGER；
+     * 否则先走 VC 接口，遇 B00000 自动切换并持久化为 XCHANGER 通道。
+     */
+    public static GeelyFormatter.VehicleStatus fetchStatusWithXchangerFallback(
+            Context context, String sn, String token, String vin, String openUserId) throws IOException {
+        Context appCtx = context.getApplicationContext();
+        if (GeelyPreferences.isUseXchanger(appCtx)) {
+            return fetchViaXchanger(appCtx, sn, token, vin, openUserId);
+        }
+        try {
+            return GeelyApiClient.getVehicleStatus(sn, token, vin, openUserId);
+        } catch (GeelyApiClient.GeelyApiException e) {
+            String msg = e.getMessage() == null ? "" : e.getMessage();
+            if ("B00000".equalsIgnoreCase(e.code) || msg.contains("B00000")) {
+                GeelyPreferences.setUseXchanger(appCtx, true);
+                return fetchViaXchanger(appCtx, sn, token, vin, openUserId);
+            }
+            throw e;
+        }
+    }
+
+    private static GeelyFormatter.VehicleStatus fetchViaXchanger(
+            Context appCtx, String sn, String token, String vin, String openUserId) throws IOException {
+        long now = System.currentTimeMillis();
+        String jwt = GeelyPreferences.getXchangerJwt(appCtx);
+        String uid = GeelyPreferences.getXchangerUserId(appCtx);
+        long expireAt = GeelyPreferences.getXchangerExpireAt(appCtx);
+        if (jwt.isEmpty() || now >= (expireAt - 86400_000L)) {
+            GeelyApiClient.XchangerSession session =
+                    GeelyApiClient.exchangeXchangerSession(sn, token, openUserId);
+            jwt = session.jwt;
+            uid = session.userId;
+            GeelyPreferences.saveXchangerSession(appCtx, jwt, uid, session.expireAtMillis);
+        }
+        try {
+            return GeelyApiClient.getXchangerVehicleStatus(sn, jwt, uid, vin);
+        } catch (GeelyApiClient.GeelyApiException e) {
+            if (!"1402".equals(e.code)) {
+                throw e;
+            }
+            GeelyPreferences.clearXchangerSession(appCtx);
+            GeelyApiClient.XchangerSession session =
+                    GeelyApiClient.exchangeXchangerSession(sn, token, openUserId);
+            GeelyPreferences.saveXchangerSession(appCtx, session.jwt, session.userId, session.expireAtMillis);
+            return GeelyApiClient.getXchangerVehicleStatus(sn, session.jwt, session.userId, vin);
         }
     }
 
