@@ -445,6 +445,14 @@ public class CountdownFormatterTest {
                         "8c5d1f3a09e6b427d0c23a8f59b47e21"
                 ),
                 "xchanger get signature");
+        assertEq(true, GeelyFormatter.isAuthFailure("user-login-invalid-expired", ""), "auth expired code");
+        assertEq(true, GeelyFormatter.isAuthFailure("A00004", ""), "auth A00004 code");
+        assertEq(false, GeelyFormatter.isAuthFailure("B00000", "服务器出了点小差"), "B00000 not auth error");
+        long nowMs = 1_798_438_000_000L;
+        assertEq(nowMs + 25L * 60_000L, GeelyFormatter.normalizeExpireAtMillis(0L, nowMs), "expire fallback 25m");
+        assertEq(nowMs + 1_799_000L, GeelyFormatter.normalizeExpireAtMillis(1799L, nowMs), "expire relative sec");
+        assertEq(1_798_440_000_000L, GeelyFormatter.normalizeExpireAtMillis(1_798_440_000L, nowMs), "expire epoch sec");
+        assertEq(1_798_440_000_000L, GeelyFormatter.normalizeExpireAtMillis(1_798_440_000_000L, nowMs), "expire epoch ms");
 
         // 应用内更新语义化版本比较测试
         assertEq(true, VersionChecker.isNewerVersion("v1.11.0", "1.10.0"), "minor version newer");

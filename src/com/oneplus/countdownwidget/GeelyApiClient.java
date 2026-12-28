@@ -125,8 +125,7 @@ public final class GeelyApiClient {
         }
 
         public boolean isAuthError() {
-            return "401".equals(code) || "403".equals(code)
-                    || "A00004".equals(code) || "A00005".equals(code);
+            return GeelyFormatter.isAuthFailure(code, getMessage());
         }
     }
 
@@ -553,10 +552,8 @@ public final class GeelyApiClient {
         if (token.isEmpty()) {
             throw new GeelyApiException("响应缺少 access token");
         }
-        long expireAt = dto.optLong("expireAt", 0L);
-        if (expireAt <= 0L) {
-            expireAt = System.currentTimeMillis() + 5400_000L;
-        }
+        long expireAt = GeelyFormatter.normalizeExpireAtMillis(
+                dto.optLong("expireAt", 0L), System.currentTimeMillis());
         String userId = "";
         JSONObject userDto = data.optJSONObject("centerUserInfoDto");
         if (userDto != null) {

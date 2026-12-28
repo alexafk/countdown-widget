@@ -248,6 +248,43 @@ public final class GeelyFormatter {
     }
 
     /**
+     * 判断吉利接口错误码/消息是否属于登录态失效，需要自动触发 refreshToken 续期。
+     */
+    public static boolean isAuthFailure(String code, String message) {
+        String c = code == null ? "" : code.trim().toLowerCase(Locale.US);
+        if ("401".equals(c) || "403".equals(c)
+                || "a00004".equals(c) || "a00005".equals(c) || "1402".equals(c)) {
+            return true;
+        }
+        if (c.contains("expired") || c.contains("invalid")
+                || c.contains("unauth") || c.contains("token") || c.contains("login")) {
+            return true;
+        }
+        String m = message == null ? "" : message.trim();
+        if (m.contains("过期") || m.contains("失效") || m.contains("未登录") || m.contains("重新登录")) {
+            return true;
+        }
+        String ml = m.toLowerCase(Locale.US);
+        return ml.contains("expired") || ml.contains("invalid");
+    }
+
+    /**
+     * 归一化 Token 过期时间戳为毫秒 epoch（兼容缺失、相对秒数、10位秒与13位毫秒）。
+     */
+    public static long normalizeExpireAtMillis(long rawExpireAt, long nowMillis) {
+        if (rawExpireAt <= 0L) {
+            return nowMillis + 25L * 60_000L;
+        }
+        if (rawExpireAt < 1_000_000_000L) {
+            return nowMillis + rawExpireAt * 1000L;
+        }
+        if (rawExpireAt < 100_000_000_000L) {
+            return rawExpireAt * 1000L;
+        }
+        return rawExpireAt;
+    }
+
+    /**
      * 清洗充电剩余分钟数：将 <=0 或 >=2000（如 2047/65535 等未充电无效哨兵值）规整为 0。
      */
     public static int sanitizeMinutesToFull(int rawMinutes) {
