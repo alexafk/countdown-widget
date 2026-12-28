@@ -31,6 +31,11 @@ public final class GeelyPreferences {
     private static final String KEY_ODOMETER_KM = "odometer_km";
     private static final String KEY_UPDATED_AT = "updated_at";
     private static final String KEY_LAST_ERROR = "last_error";
+    private static final String KEY_UNLOCKED_SINCE_MS = "unlocked_since_ms";
+    private static final String KEY_UNCLOSED_SINCE_MS = "unclosed_since_ms";
+    private static final String KEY_LAST_PARKED_OFF = "last_parked_off";
+    private static final String KEY_LAST_UNLOCKED = "last_unlocked";
+    private static final String KEY_LAST_UNCLOSED = "last_unclosed";
 
     private static final String KEY_REFRESH_INTERVAL = "refresh_interval_min";
     private static final String KEY_REFRESH_INTERVAL_V2 = "refresh_interval_min_v2";
@@ -42,6 +47,7 @@ public final class GeelyPreferences {
     public static final int DEFAULT_BG_ALPHA = 55;
     public static final int DEFAULT_ACCENT_INDEX = 4; // 纯白
     public static final int DEFAULT_FONT_SCALE = 100;
+    public static final int DEFAULT_TEXT_ALIGN = WidgetConfig.ALIGN_CENTER;
 
     private GeelyPreferences() {
     }
@@ -109,14 +115,56 @@ public final class GeelyPreferences {
     }
 
     public static void saveStatusCache(Context context, GeelyFormatter.VehicleStatus status) {
-        prefs(context).edit()
+        SharedPreferences sp = prefs(context);
+        long now = status.fetchedAt > 0L ? status.fetchedAt : System.currentTimeMillis();
+        boolean unlockedActive = status.parkedOff && status.unlocked;
+        boolean unclosedActive = status.parkedOff && status.unclosed;
+        long nextUnlockedSince = GeelyFormatter.updateAlertSince(
+                unlockedActive, sp.getLong(KEY_UNLOCKED_SINCE_MS, 0L), now);
+        long nextUnclosedSince = GeelyFormatter.updateAlertSince(
+                unclosedActive, sp.getLong(KEY_UNCLOSED_SINCE_MS, 0L), now);
+
+        sp.edit()
                 .putInt(KEY_RANGE_KM, status.rangeKm)
                 .putInt(KEY_BATTERY_PERCENT, status.batteryPercent)
                 .putInt(KEY_MINUTES_TO_FULL, status.minutesToFull)
                 .putInt(KEY_ODOMETER_KM, status.odometerKm)
                 .putLong(KEY_UPDATED_AT, status.fetchedAt)
+                .putBoolean(KEY_LAST_PARKED_OFF, status.parkedOff)
+                .putBoolean(KEY_LAST_UNLOCKED, status.unlocked)
+                .putBoolean(KEY_LAST_UNCLOSED, status.unclosed)
+                .putLong(KEY_UNLOCKED_SINCE_MS, nextUnlockedSince)
+                .putLong(KEY_UNCLOSED_SINCE_MS, nextUnclosedSince)
                 .putString(KEY_LAST_ERROR, "")
                 .apply();
+    }
+
+    public static boolean isLastParkedOff(Context context) {
+        return prefs(context).getBoolean(KEY_LAST_PARKED_OFF, false);
+    }
+
+    public static boolean isLastUnlocked(Context context) {
+        return prefs(context).getBoolean(KEY_LAST_UNLOCKED, false);
+    }
+
+    public static boolean isLastUnclosed(Context context) {
+        return prefs(context).getBoolean(KEY_LAST_UNCLOSED, false);
+    }
+
+    public static boolean isUnlockedAlertActive(Context context, long nowMillis) {
+        long since = prefs(context).getLong(KEY_UNLOCKED_SINCE_MS, 0L);
+        return GeelyFormatter.isAlertTriggered(since, nowMillis, GeelyFormatter.ALERT_DURATION_MS);
+    }
+
+    public static boolean isUnclosedAlertActive(Context context, long nowMillis) {
+        long since = prefs(context).getLong(KEY_UNCLOSED_SINCE_MS, 0L);
+        return GeelyFormatter.isAlertTriggered(since, nowMillis, GeelyFormatter.ALERT_DURATION_MS);
+    }
+
+    public static String getAlertTag(Context context, long nowMillis) {
+        return GeelyFormatter.formatAlertTag(
+                isUnlockedAlertActive(context, nowMillis),
+                isUnclosedAlertActive(context, nowMillis));
     }
 
     public static void saveLastError(Context context, String error) {
@@ -141,6 +189,11 @@ public final class GeelyPreferences {
                 .remove(KEY_MINUTES_TO_FULL)
                 .remove(KEY_ODOMETER_KM)
                 .remove(KEY_UPDATED_AT)
+                .remove(KEY_UNLOCKED_SINCE_MS)
+                .remove(KEY_UNCLOSED_SINCE_MS)
+                .remove(KEY_LAST_PARKED_OFF)
+                .remove(KEY_LAST_UNLOCKED)
+                .remove(KEY_LAST_UNCLOSED)
                 .remove(KEY_LAST_ERROR)
                 .apply();
     }
@@ -258,12 +311,18 @@ public final class GeelyPreferences {
 
     public static void saveWidgetStyle(Context context, int widgetId,
                                        int themeMode, int bgAlpha, int accentIndex, int fontScale) {
+        saveWidgetStyle(context, widgetId, themeMode, bgAlpha, accentIndex, fontScale, DEFAULT_TEXT_ALIGN);
+    }
+
+    public static void saveWidgetStyle(Context context, int widgetId,
+                                       int themeMode, int bgAlpha, int accentIndex, int fontScale, int textAlign) {
         String p = W_PREFIX + widgetId + "_";
         prefs(context).edit()
                 .putInt(p + "theme", themeMode)
                 .putInt(p + "alpha", bgAlpha)
                 .putInt(p + "accent", accentIndex)
                 .putInt(p + "scale", fontScale)
+                .putInt(p + "align", textAlign)
                 .apply();
     }
 
@@ -274,8 +333,9 @@ public final class GeelyPreferences {
         int alpha = sp.getInt(p + "alpha", DEFAULT_BG_ALPHA);
         int accent = sp.getInt(p + "accent", DEFAULT_ACCENT_INDEX);
         int scale = sp.getInt(p + "scale", DEFAULT_FONT_SCALE);
+        int align = sp.getInt(p + "align", DEFAULT_TEXT_ALIGN);
         return new WidgetConfig(widgetId, "吉利星愿", WidgetConfig.DEFAULT_DATE,
-                theme, alpha, accent, true, scale, WidgetConfig.DEFAULT_FONT_FAMILY_INDEX);
+                theme, alpha, accent, true, scale, WidgetConfig.DEFAULT_FONT_FAMILY_INDEX, align);
     }
 
     public static void deleteWidgetStyle(Context context, int widgetId) {
@@ -285,6 +345,7 @@ public final class GeelyPreferences {
                 .remove(p + "alpha")
                 .remove(p + "accent")
                 .remove(p + "scale")
+                .remove(p + "align")
                 .apply();
     }
 }

@@ -84,6 +84,19 @@ public final class CarRangeWidgetRenderer {
         views.setTextColor(R.id.car_widget_unit, unitColor);
         views.setTextViewTextSize(R.id.car_widget_unit, TypedValue.COMPLEX_UNIT_SP, unitSp);
 
+        views.setInt(R.id.car_widget_content, "setGravity", WidgetRenderer.resolveGravity(style.textAlign));
+
+        String alertTag = GeelyPreferences.getAlertTag(context, System.currentTimeMillis());
+        if (alertTag.isEmpty()) {
+            views.setViewVisibility(R.id.car_widget_alert, View.GONE);
+        } else {
+            views.setViewVisibility(R.id.car_widget_alert, View.VISIBLE);
+            views.setTextViewText(R.id.car_widget_alert, alertTag);
+            views.setTextColor(R.id.car_widget_alert, 0xFFFF5252);
+            views.setTextViewTextSize(R.id.car_widget_alert, TypedValue.COMPLEX_UNIT_SP,
+                    clamp(unitSp * 0.92f, 8f, 13f));
+        }
+
         views.setTextViewText(R.id.car_widget_sub, GeelyFormatter.formatSubLine(batteryPercent, minutesToFull));
         views.setTextColor(R.id.car_widget_sub, subColor);
         views.setTextViewTextSize(R.id.car_widget_sub, TypedValue.COMPLEX_UNIT_SP, subSp);

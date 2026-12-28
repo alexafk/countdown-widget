@@ -322,6 +322,7 @@ public final class GeelyApiClient {
         JSONObject basic = data.optJSONObject("basicVehicleStatus");
         JSONObject battery = data.optJSONObject("vehicleBatteryStatus");
         JSONObject env = data.optJSONObject("vehicleEnvironmentStatus");
+        JSONObject door = data.optJSONObject("vehicleDoorCoverStatus");
 
         int rangeKm = readOptionalInt(basic, "distanceToEmptyOnBatteryOnly");
         int odometerKm = readOptionalInt(basic, "odometer");
@@ -331,9 +332,16 @@ public final class GeelyApiClient {
         double interiorTemp = readOptionalDouble(env, "interiorTemp");
         double exteriorTemp = readOptionalDouble(env, "exteriorTemp");
 
+        String engineStatus = basic != null ? basic.optString("engineStatus", "") : "";
+        double speedKmh = readOptionalDouble(basic, "speed");
+        boolean parkedOff = GeelyFormatter.isEngineOffParked(engineStatus, speedKmh, "");
+        String vcDrvLock = door != null ? door.optString("doorLockStatusDriver", "") : "";
+        boolean unlocked = "1".equals(vcDrvLock.trim());
+
         return new GeelyFormatter.VehicleStatus(
                 rangeKm, batteryPercent, minutesToFull, odometerKm,
-                interiorTemp, exteriorTemp, System.currentTimeMillis()
+                interiorTemp, exteriorTemp, System.currentTimeMillis(),
+                parkedOff, unlocked, false
         );
     }
 
@@ -415,6 +423,8 @@ public final class GeelyApiClient {
         JSONObject ev = additional != null ? additional.optJSONObject("electricVehicleStatus") : null;
         JSONObject maintenance = additional != null ? additional.optJSONObject("maintenanceStatus") : null;
         JSONObject climate = additional != null ? additional.optJSONObject("climateStatus") : null;
+        JSONObject safety = additional != null ? additional.optJSONObject("drivingSafetyStatus") : null;
+        JSONObject running = additional != null ? additional.optJSONObject("runningStatus") : null;
 
         int rangeKm = readOptionalInt(ev, "distanceToEmptyOnBatteryOnly");
         if (rangeKm < 0) {
@@ -427,9 +437,49 @@ public final class GeelyApiClient {
         double interiorTemp = readOptionalDouble(climate, "interiorTemp");
         double exteriorTemp = readOptionalDouble(climate, "exteriorTemp");
 
+        String engineStatus = basic != null ? basic.optString("engineStatus", "") : "";
+        double speedKmh = readOptionalDouble(basic, "speed");
+        if (Double.isNaN(speedKmh)) {
+            speedKmh = readOptionalDouble(running, "speed");
+        }
+        String parkBrake = safety != null ? safety.optString("electricParkBrakeStatus", "") : "";
+        String centralLock = safety != null ? safety.optString("centralLockingStatus", "") : "";
+        String driverLock = safety != null ? safety.optString("doorLockStatusDriver", "") : "";
+        String trunkOpen = safety != null ? safety.optString("trunkOpenStatus", "") : "";
+        String hoodOpen = safety != null ? safety.optString("engineHoodOpenStatus", "") : "";
+        String[] winStatuses = new String[] {
+                climate != null ? climate.optString("winStatusDriver", "") : "",
+                climate != null ? climate.optString("winStatusPassenger", "") : "",
+                climate != null ? climate.optString("winStatusDriverRear", "") : "",
+                climate != null ? climate.optString("winStatusPassengerRear", "") : ""
+        };
+        int[] winPositions = new int[] {
+                readOptionalInt(climate, "winPosDriver"),
+                readOptionalInt(climate, "winPosPassenger"),
+                readOptionalInt(climate, "winPosDriverRear"),
+                readOptionalInt(climate, "winPosPassengerRear")
+        };
+
+        boolean parkedOff = GeelyFormatter.isEngineOffParked(engineStatus, speedKmh, parkBrake);
+        boolean unlocked = GeelyFormatter.isXchangerUnlocked(centralLock, driverLock);
+        boolean unclosed = GeelyFormatter.isXchangerUnclosed(winStatuses, winPositions, trunkOpen, hoodOpen);
+
+        Log.i(TAG, "safety eng=" + engineStatus
+                + " cl=" + centralLock
+                + " drvL=" + driverLock
+                + " win=[" + winStatuses[0] + "," + winStatuses[1] + "," + winStatuses[2] + "," + winStatuses[3] + "]"
+                + " winPos=[" + winPositions[0] + "," + winPositions[1] + "," + winPositions[2] + "," + winPositions[3] + "]"
+                + " trunk=" + trunkOpen
+                + " hood=" + hoodOpen
+                + " pb=" + parkBrake
+                + " -> parked=" + parkedOff
+                + " unlocked=" + unlocked
+                + " unclosed=" + unclosed);
+
         return new GeelyFormatter.VehicleStatus(
                 rangeKm, batteryPercent, minutesToFull, odometerKm,
-                interiorTemp, exteriorTemp, System.currentTimeMillis()
+                interiorTemp, exteriorTemp, System.currentTimeMillis(),
+                parkedOff, unlocked, unclosed
         );
     }
 

@@ -49,6 +49,7 @@ public class WeatherWidgetConfigActivity extends Activity {
     private SeekBar seekFontScale;
     private TextView txtFontScaleValue;
     private LinearLayout layoutAccentRow;
+    private LinearLayout layoutAlignGrid;
 
     private String selectedCity = WeatherConfig.DEFAULT_CITY;
     private double selectedLat = WeatherConfig.DEFAULT_LAT;
@@ -60,6 +61,7 @@ public class WeatherWidgetConfigActivity extends Activity {
     private int selectedFontFamily = WeatherConfig.DEFAULT_FONT_FAMILY;
     private int selectedInterval = WeatherConfig.DEFAULT_REFRESH_MINUTES;
     private boolean selectedHighLow = WeatherConfig.DEFAULT_SHOW_HIGH_LOW;
+    private int selectedAlign = WeatherConfig.DEFAULT_TEXT_ALIGN;
 
     private double previewTemp = WeatherFormatter.UNKNOWN_TEMP;
     private int previewCode = WeatherFormatter.UNKNOWN_CODE;
@@ -100,6 +102,7 @@ public class WeatherWidgetConfigActivity extends Activity {
         selectedFontFamily = cfg.fontFamilyIndex;
         selectedInterval = cfg.refreshIntervalMinutes;
         selectedHighLow = cfg.showHighLow;
+        selectedAlign = cfg.textAlign;
 
         previewTemp = cfg.cachedTemp;
         previewCode = cfg.cachedWeatherCode;
@@ -146,6 +149,15 @@ public class WeatherWidgetConfigActivity extends Activity {
         seekFontScale = findViewById(R.id.seek_font_scale);
         txtFontScaleValue = findViewById(R.id.txt_font_scale_value);
         layoutAccentRow = findViewById(R.id.layout_accent_row);
+        layoutAlignGrid = findViewById(R.id.layout_align_grid);
+        WidgetAlignPicker.buildGrid(this, layoutAlignGrid, selectedAlign,
+                new WidgetAlignPicker.OnAlignSelectedListener() {
+                    @Override
+                    public void onAlignSelected(int alignIndex) {
+                        selectedAlign = alignIndex;
+                        updatePreview();
+                    }
+                });
 
         buildHotCities();
         buildAccentDots();
@@ -484,7 +496,7 @@ public class WeatherWidgetConfigActivity extends Activity {
                 appWidgetId, selectedCity, selectedLat, selectedLon,
                 selectedTheme, selectedAlpha, selectedAccent,
                 selectedFontScale, selectedFontFamily,
-                selectedInterval, selectedHighLow,
+                selectedInterval, selectedHighLow, selectedAlign,
                 previewTemp, previewCode, previewIsDay,
                 previewMinT, previewMaxT, previewUpdatedAt
         );
@@ -506,6 +518,9 @@ public class WeatherWidgetConfigActivity extends Activity {
             bg.setStroke(Math.round(1 * density), palette.strokeColor);
         }
         previewCard.setBackground(bg);
+        if (previewCard instanceof LinearLayout) {
+            ((LinearLayout) previewCard).setGravity(WidgetRenderer.resolveGravity(selectedAlign));
+        }
 
         float scale = Math.max(0.6f, Math.min(1.6f, selectedFontScale / 100f));
         previewDate.setTextColor(palette.transparent ? palette.valueColor : palette.titleColor);

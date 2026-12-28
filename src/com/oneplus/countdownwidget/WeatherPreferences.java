@@ -31,6 +31,7 @@ public final class WeatherPreferences {
                 .putInt(p + "font", c.fontFamilyIndex)
                 .putInt(p + "interval", c.refreshIntervalMinutes)
                 .putBoolean(p + "hl", c.showHighLow)
+                .putInt(p + "align", c.textAlign)
                 .apply();
     }
 
@@ -65,6 +66,7 @@ public final class WeatherPreferences {
         int font = sp.getInt(p + "font", WeatherConfig.DEFAULT_FONT_FAMILY);
         int interval = sp.getInt(p + "interval", WeatherConfig.DEFAULT_REFRESH_MINUTES);
         boolean hl = sp.getBoolean(p + "hl", WeatherConfig.DEFAULT_SHOW_HIGH_LOW);
+        int align = sp.getInt(p + "align", WeatherConfig.DEFAULT_TEXT_ALIGN);
 
         double temp = parseDouble(sp.getString(p + "temp", null), WeatherFormatter.UNKNOWN_TEMP);
         int code = sp.getInt(p + "code", WeatherFormatter.UNKNOWN_CODE);
@@ -74,7 +76,7 @@ public final class WeatherPreferences {
         long updatedAt = sp.getLong(p + "updated_at", 0L);
 
         return new WeatherConfig(widgetId, city, lat, lon, theme, alpha, accent,
-                scale, font, interval, hl, temp, code, isDay, minT, maxT, updatedAt);
+                scale, font, interval, hl, align, temp, code, isDay, minT, maxT, updatedAt);
     }
 
     public static void delete(Context context, int widgetId) {
@@ -90,6 +92,7 @@ public final class WeatherPreferences {
                 .remove(p + "font")
                 .remove(p + "interval")
                 .remove(p + "hl")
+                .remove(p + "align")
                 .remove(p + "temp")
                 .remove(p + "code")
                 .remove(p + "is_day")

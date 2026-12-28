@@ -15,6 +15,7 @@ public final class WeatherConfig {
     public static final int DEFAULT_FONT_FAMILY = 0;
     public static final int DEFAULT_REFRESH_MINUTES = 30;
     public static final boolean DEFAULT_SHOW_HIGH_LOW = true;
+    public static final int DEFAULT_TEXT_ALIGN = WidgetConfig.ALIGN_TOP_LEFT;
 
     public final int widgetId;
     public final String cityName;
@@ -27,6 +28,7 @@ public final class WeatherConfig {
     public final int fontFamilyIndex;
     public final int refreshIntervalMinutes;
     public final boolean showHighLow;
+    public final int textAlign;
 
     // 最近一次成功获取的天气缓存
     public final double cachedTemp;
@@ -42,6 +44,18 @@ public final class WeatherConfig {
                          int refreshIntervalMinutes, boolean showHighLow,
                          double cachedTemp, int cachedWeatherCode, boolean cachedIsDay,
                          double cachedMinTemp, double cachedMaxTemp, long cachedUpdatedAt) {
+        this(widgetId, cityName, latitude, longitude, themeMode, bgAlpha, accentIndex,
+                fontScalePercent, fontFamilyIndex, refreshIntervalMinutes, showHighLow,
+                DEFAULT_TEXT_ALIGN, cachedTemp, cachedWeatherCode, cachedIsDay,
+                cachedMinTemp, cachedMaxTemp, cachedUpdatedAt);
+    }
+
+    public WeatherConfig(int widgetId, String cityName, double latitude, double longitude,
+                         int themeMode, int bgAlpha, int accentIndex,
+                         int fontScalePercent, int fontFamilyIndex,
+                         int refreshIntervalMinutes, boolean showHighLow, int textAlign,
+                         double cachedTemp, int cachedWeatherCode, boolean cachedIsDay,
+                         double cachedMinTemp, double cachedMaxTemp, long cachedUpdatedAt) {
         this.widgetId = widgetId;
         this.cityName = (cityName == null || cityName.trim().isEmpty()) ? DEFAULT_CITY : cityName.trim();
         this.latitude = latitude;
@@ -53,6 +67,7 @@ public final class WeatherConfig {
         this.fontFamilyIndex = clamp(fontFamilyIndex, 0, WidgetConfig.FONT_FAMILIES.length - 1);
         this.refreshIntervalMinutes = normalizeInterval(refreshIntervalMinutes);
         this.showHighLow = showHighLow;
+        this.textAlign = clamp(textAlign, WidgetConfig.ALIGN_TOP_LEFT, WidgetConfig.ALIGN_BOTTOM_RIGHT);
         this.cachedTemp = cachedTemp;
         this.cachedWeatherCode = cachedWeatherCode;
         this.cachedIsDay = cachedIsDay;
@@ -72,7 +87,7 @@ public final class WeatherConfig {
 
     public WidgetConfig toStyleConfig() {
         return new WidgetConfig(widgetId, cityName, WidgetConfig.DEFAULT_DATE,
-                themeMode, bgAlpha, accentIndex, false, fontScalePercent, fontFamilyIndex);
+                themeMode, bgAlpha, accentIndex, false, fontScalePercent, fontFamilyIndex, textAlign);
     }
 
     public boolean hasCachedWeather() {

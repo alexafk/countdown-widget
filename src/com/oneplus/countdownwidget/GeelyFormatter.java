@@ -19,6 +19,7 @@ public final class GeelyFormatter {
 
     public static final int UNKNOWN_INT = -1;
     public static final double UNKNOWN_TEMP = Double.NaN;
+    public static final long ALERT_DURATION_MS = 5L * 60_000L;
 
     /**
      * 车辆状态数据快照。
@@ -31,10 +32,20 @@ public final class GeelyFormatter {
         public final double interiorTemp;
         public final double exteriorTemp;
         public final long fetchedAt;
+        public final boolean parkedOff;
+        public final boolean unlocked;
+        public final boolean unclosed;
 
         public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
                              int odometerKm, double interiorTemp, double exteriorTemp,
                              long fetchedAt) {
+            this(rangeKm, batteryPercent, minutesToFull, odometerKm,
+                    interiorTemp, exteriorTemp, fetchedAt, false, false, false);
+        }
+
+        public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
+                             int odometerKm, double interiorTemp, double exteriorTemp,
+                             long fetchedAt, boolean parkedOff, boolean unlocked, boolean unclosed) {
             this.rangeKm = rangeKm;
             this.batteryPercent = batteryPercent;
             this.minutesToFull = minutesToFull;
@@ -42,6 +53,9 @@ public final class GeelyFormatter {
             this.interiorTemp = interiorTemp;
             this.exteriorTemp = exteriorTemp;
             this.fetchedAt = fetchedAt;
+            this.parkedOff = parkedOff;
+            this.unlocked = unlocked;
+            this.unclosed = unclosed;
         }
 
         public boolean hasRange() {
@@ -51,6 +65,96 @@ public final class GeelyFormatter {
         public boolean isCharging() {
             return minutesToFull > 0;
         }
+    }
+
+    /**
+     * 判断车辆是否处于熄火停放状态。
+     */
+    public static boolean isEngineOffParked(String engineStatus, double speedKmh, String parkBrakeStatus) {
+        if (!Double.isNaN(speedKmh) && speedKmh > 1.0) {
+            return false;
+        }
+        String eng = engineStatus == null ? "" : engineStatus.trim().toLowerCase(Locale.US);
+        if ("engine_off".equals(eng) || "off".equals(eng) || "0".equals(eng) || "stopped".equals(eng)) {
+            return true;
+        }
+        if ("engine_running".equals(eng) || "running".equals(eng) || "1".equals(eng) || "on".equals(eng)) {
+            return false;
+        }
+        if (eng.isEmpty() && !Double.isNaN(speedKmh) && speedKmh <= 0.5) {
+            String pb = parkBrakeStatus == null ? "" : parkBrakeStatus.trim();
+            return "1".equals(pb) || "3".equals(pb);
+        }
+        return false;
+    }
+
+    /**
+     * 判断 XCHANGER 平台门锁是否未落锁（"0"=未锁，"1"/"2"=已锁）。
+     */
+    public static boolean isXchangerUnlocked(String centralLockingStatus, String driverDoorLockStatus) {
+        String cl = centralLockingStatus == null ? "" : centralLockingStatus.trim();
+        String dl = driverDoorLockStatus == null ? "" : driverDoorLockStatus.trim();
+        return "0".equals(cl) || "0".equals(dl);
+    }
+
+    /**
+     * 判断 XCHANGER 平台四门车窗、后备箱或前机盖是否有未关闭项。
+     */
+    public static boolean isXchangerUnclosed(
+            String[] winStatuses, int[] winPositions, String trunkOpenStatus, String hoodOpenStatus) {
+        if (winStatuses != null) {
+            for (String ws : winStatuses) {
+                if (ws != null && "1".equals(ws.trim())) {
+                    return true;
+                }
+            }
+        }
+        if (winPositions != null) {
+            for (int pos : winPositions) {
+                if (pos > 0 && pos <= 100) {
+                    return true;
+                }
+            }
+        }
+        String trunk = trunkOpenStatus == null ? "" : trunkOpenStatus.trim();
+        if ("1".equals(trunk)) {
+            return true;
+        }
+        String hood = hoodOpenStatus == null ? "" : hoodOpenStatus.trim();
+        return "1".equals(hood);
+    }
+
+    /**
+     * 更新告警持续起始时间（状态恢复正常返回 0L；首次异常记录 nowMillis；持续异常保持原起点）。
+     */
+    public static long updateAlertSince(boolean active, long prevSinceMs, long nowMillis) {
+        if (!active) {
+            return 0L;
+        }
+        return prevSinceMs > 0L ? prevSinceMs : nowMillis;
+    }
+
+    /**
+     * 判断异常持续时间是否已达到提醒阈值（如 5 分钟）。
+     */
+    public static boolean isAlertTriggered(long sinceMs, long nowMillis, long thresholdMs) {
+        return sinceMs > 0L && (nowMillis - sinceMs) >= thresholdMs;
+    }
+
+    /**
+     * 生成跟在 KM 后面的安全提醒标记文案。
+     */
+    public static String formatAlertTag(boolean showUnlockedAlert, boolean showUnclosedAlert) {
+        if (showUnlockedAlert && showUnclosedAlert) {
+            return "未锁车 未关窗";
+        }
+        if (showUnlockedAlert) {
+            return "未锁车";
+        }
+        if (showUnclosedAlert) {
+            return "未关窗";
+        }
+        return "";
     }
 
     private GeelyFormatter() {

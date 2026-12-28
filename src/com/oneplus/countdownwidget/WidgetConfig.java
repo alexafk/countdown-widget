@@ -19,6 +19,24 @@ public final class WidgetConfig {
     public static final int DEFAULT_FONT_SCALE = 100; // 60..160 (%)
     public static final int DEFAULT_FONT_FAMILY_INDEX = 0;
 
+    // 九宫格文字对齐方式
+    public static final int ALIGN_TOP_LEFT = 0;
+    public static final int ALIGN_TOP_CENTER = 1;
+    public static final int ALIGN_TOP_RIGHT = 2;
+    public static final int ALIGN_MIDDLE_LEFT = 3;
+    public static final int ALIGN_CENTER = 4;
+    public static final int ALIGN_MIDDLE_RIGHT = 5;
+    public static final int ALIGN_BOTTOM_LEFT = 6;
+    public static final int ALIGN_BOTTOM_CENTER = 7;
+    public static final int ALIGN_BOTTOM_RIGHT = 8;
+    public static final int DEFAULT_TEXT_ALIGN = ALIGN_CENTER;
+
+    public static final String[] ALIGN_NAMES = new String[] {
+            "左上", "上中", "右上",
+            "左中", "居中", "右中",
+            "左下", "下中", "右下"
+    };
+
     // 预设强调色（科技蓝、珊瑚红、翡翠绿、琥珀橙、纯白、曜石黑）
     public static final int[] ACCENT_COLORS = new int[] {
             0xFF3B82F6,
@@ -59,10 +77,19 @@ public final class WidgetConfig {
     public boolean showUnit;
     public int fontScalePercent;
     public int fontFamilyIndex;
+    public int textAlign;
 
     public WidgetConfig(int widgetId, String title, String targetDate,
                         int themeMode, int bgAlpha, int accentIndex,
                         boolean showUnit, int fontScalePercent, int fontFamilyIndex) {
+        this(widgetId, title, targetDate, themeMode, bgAlpha, accentIndex,
+                showUnit, fontScalePercent, fontFamilyIndex, DEFAULT_TEXT_ALIGN);
+    }
+
+    public WidgetConfig(int widgetId, String title, String targetDate,
+                        int themeMode, int bgAlpha, int accentIndex,
+                        boolean showUnit, int fontScalePercent, int fontFamilyIndex,
+                        int textAlign) {
         this.widgetId = widgetId;
         this.title = (title == null || title.trim().isEmpty()) ? DEFAULT_TITLE : title.trim();
         this.targetDate = (targetDate == null || targetDate.trim().isEmpty()) ? DEFAULT_DATE : targetDate.trim();
@@ -72,6 +99,7 @@ public final class WidgetConfig {
         this.showUnit = showUnit;
         this.fontScalePercent = clamp(fontScalePercent, 60, 160);
         this.fontFamilyIndex = clamp(fontFamilyIndex, 0, FONT_FAMILIES.length - 1);
+        this.textAlign = clamp(textAlign, ALIGN_TOP_LEFT, ALIGN_BOTTOM_RIGHT);
     }
 
     public static WidgetConfig createDefault(int widgetId) {

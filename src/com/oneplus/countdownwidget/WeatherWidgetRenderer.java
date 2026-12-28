@@ -105,6 +105,7 @@ public final class WeatherWidgetRenderer {
         int padTop = palette.transparent ? Math.round(2f * density) : Math.round(8f * density);
         int padBottom = Math.round(4f * density);
         views.setViewPadding(R.id.weather_widget_content, padH, padTop, padH, padBottom);
+        views.setInt(R.id.weather_widget_content, "setGravity", WidgetRenderer.resolveGravity(config.textAlign));
 
         int dateColor = palette.transparent ? palette.valueColor : palette.titleColor;
         int summaryColor = palette.transparent ? 0xFFFFFFFF : palette.titleColor;

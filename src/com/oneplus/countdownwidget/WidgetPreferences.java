@@ -23,6 +23,7 @@ public final class WidgetPreferences {
     private static final String SUFFIX_SHOW_UNIT = "_show_unit";
     private static final String SUFFIX_FONT_SCALE = "_font_scale";
     private static final String SUFFIX_FONT_FAMILY = "_font_family";
+    private static final String SUFFIX_TEXT_ALIGN = "_text_align";
     private static final String SUFFIX_RENDER_KEY = "_render_key";
 
     private WidgetPreferences() {
@@ -43,6 +44,7 @@ public final class WidgetPreferences {
                 .putBoolean(p + SUFFIX_SHOW_UNIT, config.showUnit)
                 .putInt(p + SUFFIX_FONT_SCALE, config.fontScalePercent)
                 .putInt(p + SUFFIX_FONT_FAMILY, config.fontFamilyIndex)
+                .putInt(p + SUFFIX_TEXT_ALIGN, config.textAlign)
                 .apply();
     }
 
@@ -57,7 +59,8 @@ public final class WidgetPreferences {
         boolean showUnit = prefs.getBoolean(p + SUFFIX_SHOW_UNIT, WidgetConfig.DEFAULT_SHOW_UNIT);
         int fontScale = prefs.getInt(p + SUFFIX_FONT_SCALE, WidgetConfig.DEFAULT_FONT_SCALE);
         int fontFamily = prefs.getInt(p + SUFFIX_FONT_FAMILY, WidgetConfig.DEFAULT_FONT_FAMILY_INDEX);
-        return new WidgetConfig(widgetId, title, date, theme, alpha, accent, showUnit, fontScale, fontFamily);
+        int textAlign = prefs.getInt(p + SUFFIX_TEXT_ALIGN, WidgetConfig.DEFAULT_TEXT_ALIGN);
+        return new WidgetConfig(widgetId, title, date, theme, alpha, accent, showUnit, fontScale, fontFamily, textAlign);
     }
 
     public static boolean exists(Context context, int widgetId) {
@@ -85,6 +88,7 @@ public final class WidgetPreferences {
                 .remove(p + SUFFIX_SHOW_UNIT)
                 .remove(p + SUFFIX_FONT_SCALE)
                 .remove(p + SUFFIX_FONT_FAMILY)
+                .remove(p + SUFFIX_TEXT_ALIGN)
                 .remove(p + SUFFIX_RENDER_KEY)
                 .apply();
     }

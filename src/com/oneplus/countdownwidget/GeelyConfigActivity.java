@@ -47,6 +47,7 @@ public class GeelyConfigActivity extends Activity {
     private View previewCard;
     private TextView previewRange;
     private TextView previewUnit;
+    private TextView previewAlert;
     private TextView previewSub;
 
     private View cardLoggedIn;
@@ -73,11 +74,13 @@ public class GeelyConfigActivity extends Activity {
     private SeekBar seekScale;
     private TextView txtScaleValue;
     private LinearLayout layoutAccentRow;
+    private LinearLayout layoutAlignGrid;
 
     private int selectedTheme = GeelyPreferences.DEFAULT_THEME;
     private int selectedAlpha = GeelyPreferences.DEFAULT_BG_ALPHA;
     private int selectedAccent = GeelyPreferences.DEFAULT_ACCENT_INDEX;
     private int selectedScale = GeelyPreferences.DEFAULT_FONT_SCALE;
+    private int selectedAlign = GeelyPreferences.DEFAULT_TEXT_ALIGN;
     private int selectedInterval = GeelyPreferences.DEFAULT_REFRESH_MINUTES;
 
     private String pendingCertifyId = "";
@@ -106,6 +109,7 @@ public class GeelyConfigActivity extends Activity {
             selectedAlpha = style.bgAlpha;
             selectedAccent = style.accentIndex;
             selectedScale = style.fontScalePercent;
+            selectedAlign = style.textAlign;
         }
         selectedInterval = GeelyPreferences.getRefreshIntervalMinutes(this);
 
@@ -138,6 +142,7 @@ public class GeelyConfigActivity extends Activity {
         previewCard = findViewById(R.id.car_preview_card);
         previewRange = findViewById(R.id.preview_car_range);
         previewUnit = findViewById(R.id.preview_car_unit);
+        previewAlert = findViewById(R.id.preview_car_alert);
         previewSub = findViewById(R.id.preview_car_sub);
 
         cardLoggedIn = findViewById(R.id.card_account_logged_in);
@@ -164,8 +169,17 @@ public class GeelyConfigActivity extends Activity {
         seekScale = findViewById(R.id.seek_car_scale);
         txtScaleValue = findViewById(R.id.txt_car_scale_value);
         layoutAccentRow = findViewById(R.id.layout_car_accent_row);
+        layoutAlignGrid = findViewById(R.id.layout_car_align_grid);
 
         buildAccentDots();
+        WidgetAlignPicker.buildGrid(this, layoutAlignGrid, selectedAlign,
+                new WidgetAlignPicker.OnAlignSelectedListener() {
+                    @Override
+                    public void onAlignSelected(int alignIndex) {
+                        selectedAlign = alignIndex;
+                        updatePreview();
+                    }
+                });
     }
 
     private void buildAccentDots() {
@@ -370,7 +384,7 @@ public class GeelyConfigActivity extends Activity {
                 if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                     GeelyPreferences.saveWidgetStyle(
                             GeelyConfigActivity.this, appWidgetId,
-                            selectedTheme, selectedAlpha, selectedAccent, selectedScale);
+                            selectedTheme, selectedAlpha, selectedAccent, selectedScale, selectedAlign);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
                     if (GeelyPreferences.isLoggedIn(GeelyConfigActivity.this)) {
                         CarRangeWidgetRenderer.refreshAllIfStale(GeelyConfigActivity.this, false);
@@ -404,6 +418,18 @@ public class GeelyConfigActivity extends Activity {
             sb.append("已绑定：").append(name).append("（").append(phone).append("）\n");
             sb.append("当前：").append(GeelyFormatter.formatRangeNumber(range)).append(" KM · ")
                     .append(GeelyFormatter.formatSubLine(soc, mins));
+            boolean parked = GeelyPreferences.isLastParkedOff(this);
+            boolean unlocked = GeelyPreferences.isLastUnlocked(this);
+            boolean unclosed = GeelyPreferences.isLastUnclosed(this);
+            String lockText = unlocked ? "未落锁" : "已落锁";
+            String winText = unclosed ? "未关全" : "已关闭";
+            sb.append("\n停放状态：").append(parked ? "熄火停放" : "未熄火/未知")
+                    .append(" · 门锁").append(lockText)
+                    .append(" · 窗盖").append(winText);
+            String activeAlert = GeelyPreferences.getAlertTag(this, System.currentTimeMillis());
+            if (!activeAlert.isEmpty()) {
+                sb.append("（告警：").append(activeAlert).append("）");
+            }
             if (updated > 0L) {
                 sb.append("\n更新于：").append(timeFmt.format(new Date(updated)));
             }
@@ -422,8 +448,11 @@ public class GeelyConfigActivity extends Activity {
     private void updatePreview() {
         WidgetConfig style = new WidgetConfig(
                 0, "吉利星愿", WidgetConfig.DEFAULT_DATE,
-                selectedTheme, selectedAlpha, selectedAccent, true, selectedScale, 0);
+                selectedTheme, selectedAlpha, selectedAccent, true, selectedScale, 0, selectedAlign);
         WidgetRenderer.Palette palette = WidgetRenderer.resolvePalette(this, style);
+        if (previewCard instanceof LinearLayout) {
+            ((LinearLayout) previewCard).setGravity(WidgetRenderer.resolveGravity(selectedAlign));
+        }
 
         float density = getResources().getDisplayMetrics().density;
         if (palette.transparent) {
@@ -452,6 +481,15 @@ public class GeelyConfigActivity extends Activity {
         previewUnit.setText("KM");
         previewUnit.setTextColor(unitColor);
         previewUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * factor);
+
+        String alertTag = GeelyPreferences.getAlertTag(this, System.currentTimeMillis());
+        if (alertTag.isEmpty()) {
+            previewAlert.setVisibility(View.GONE);
+        } else {
+            previewAlert.setVisibility(View.VISIBLE);
+            previewAlert.setText(alertTag);
+            previewAlert.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f * factor);
+        }
 
         previewSub.setText(GeelyFormatter.formatSubLine(soc, mins));
         previewSub.setTextColor(subColor);

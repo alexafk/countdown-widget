@@ -44,6 +44,7 @@ public class WidgetConfigActivity extends Activity {
     private TextView txtFontScaleValue;
     private LinearLayout layoutFontRow;
     private LinearLayout layoutAccentRow;
+    private LinearLayout layoutAlignGrid;
 
     // 预览区域视图
     private View previewCard;
@@ -60,6 +61,7 @@ public class WidgetConfigActivity extends Activity {
     private boolean selectedShowUnit = WidgetConfig.DEFAULT_SHOW_UNIT;
     private int selectedFontScale = WidgetConfig.DEFAULT_FONT_SCALE;
     private int selectedFontFamily = WidgetConfig.DEFAULT_FONT_FAMILY_INDEX;
+    private int selectedAlign = WidgetConfig.DEFAULT_TEXT_ALIGN;
     private final View[] accentDots = new View[WidgetConfig.ACCENT_COLORS.length];
     private final TextView[] fontChips = new TextView[WidgetConfig.FONT_FAMILIES.length];
 
@@ -93,6 +95,7 @@ public class WidgetConfigActivity extends Activity {
         selectedShowUnit = config.showUnit;
         selectedFontScale = config.fontScalePercent;
         selectedFontFamily = config.fontFamilyIndex;
+        selectedAlign = config.textAlign;
 
         setContentView(R.layout.activity_config);
         bindViews();
@@ -112,6 +115,15 @@ public class WidgetConfigActivity extends Activity {
         txtFontScaleValue = findViewById(R.id.txt_font_scale_value);
         layoutFontRow = findViewById(R.id.layout_font_row);
         layoutAccentRow = findViewById(R.id.layout_accent_row);
+        layoutAlignGrid = findViewById(R.id.layout_align_grid);
+        WidgetAlignPicker.buildGrid(this, layoutAlignGrid, selectedAlign,
+                new WidgetAlignPicker.OnAlignSelectedListener() {
+                    @Override
+                    public void onAlignSelected(int alignIndex) {
+                        selectedAlign = alignIndex;
+                        updatePreview();
+                    }
+                });
 
         previewCard = findViewById(R.id.preview_card);
         previewTitle = findViewById(R.id.preview_title);
@@ -393,7 +405,8 @@ public class WidgetConfigActivity extends Activity {
                 selectedAccent,
                 selectedShowUnit,
                 selectedFontScale,
-                selectedFontFamily
+                selectedFontFamily,
+                selectedAlign
         );
     }
 
@@ -413,6 +426,9 @@ public class WidgetConfigActivity extends Activity {
             bg.setStroke(Math.round(1 * density), palette.strokeColor);
         }
         previewCard.setBackground(bg);
+        if (previewCard instanceof LinearLayout) {
+            ((LinearLayout) previewCard).setGravity(WidgetRenderer.resolveGravity(selectedAlign));
+        }
 
         previewTitle.setText(WidgetRenderer.applyFont(cfg.title, cfg));
         previewTitle.setTextColor(palette.titleColor);

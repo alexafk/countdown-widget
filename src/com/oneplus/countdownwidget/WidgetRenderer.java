@@ -19,6 +19,7 @@ import android.text.Spanned;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -139,6 +140,29 @@ public final class WidgetRenderer {
     }
 
     /**
+     * 将九宫格对齐索引（0..8）映射为 Android Gravity 组合值。
+     */
+    public static int resolveGravity(int alignIndex) {
+        int clamped = Math.max(WidgetConfig.ALIGN_TOP_LEFT,
+                Math.min(WidgetConfig.ALIGN_BOTTOM_RIGHT, alignIndex));
+        int row = clamped / 3;
+        int col = clamped % 3;
+        int vert = (row == 0) ? Gravity.TOP : (row == 2 ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL);
+        int horiz = (col == 0) ? Gravity.START : (col == 2 ? Gravity.END : Gravity.CENTER_HORIZONTAL);
+        return vert | horiz;
+    }
+
+    /**
+     * 将九宫格对齐索引（0..8）映射为水平 Gravity（用于多行标题等）。
+     */
+    public static int resolveHorizontalGravity(int alignIndex) {
+        int clamped = Math.max(WidgetConfig.ALIGN_TOP_LEFT,
+                Math.min(WidgetConfig.ALIGN_BOTTOM_RIGHT, alignIndex));
+        int col = clamped % 3;
+        return (col == 0) ? Gravity.START : (col == 2 ? Gravity.END : Gravity.CENTER_HORIZONTAL);
+    }
+
+    /**
      * 生成背景与布局复用签名：仅当签名与上次完整渲染完全一致时，定时刷新才允许跳过 Bitmap 重绘。
      */
     public static String buildRenderKey(Context context, WidgetSizeCalculator.Metrics metrics,
@@ -148,6 +172,7 @@ public final class WidgetRenderer {
                 + "|" + widthDp + "x" + heightDp
                 + "|" + config.themeMode
                 + "|" + config.bgAlpha
+                + "|" + config.textAlign
                 + "|" + Math.round(metrics.radiusDp * 10f)
                 + "|" + (isNight ? "1" : "0");
     }
@@ -229,6 +254,10 @@ public final class WidgetRenderer {
                 ? Math.max(Math.round(padPx * 0.7f), Math.round(4 * density))
                 : padPx;
         views.setViewPadding(R.id.widget_content, padPx, padVertPx, padPx, padVertPx);
+        views.setInt(R.id.widget_content, "setGravity", resolveGravity(config.textAlign));
+        if (metrics.mode == WidgetSizeCalculator.Mode.LARGE) {
+            views.setInt(R.id.widget_title, "setGravity", resolveHorizontalGravity(config.textAlign));
+        }
 
         // 主天数与单位（应用用户选择的字体与字号倍率）
         views.setTextViewText(R.id.widget_days, applyFont(result.valueText, config));

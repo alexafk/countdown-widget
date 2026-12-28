@@ -123,6 +123,10 @@ public final class AlarmWidgetRenderer {
                 ? Math.max(Math.round(padPx * 0.7f), Math.round(4 * density))
                 : padPx;
         views.setViewPadding(R.id.widget_content, padPx, padVertPx, padPx, padVertPx);
+        views.setInt(R.id.widget_content, "setGravity", WidgetRenderer.resolveGravity(config.textAlign));
+        if (metrics.mode == WidgetSizeCalculator.Mode.LARGE) {
+            views.setInt(R.id.widget_title, "setGravity", WidgetRenderer.resolveHorizontalGravity(config.textAlign));
+        }
 
         // 主值与单位（例如 "2" + "小时"，或 "1时30分"，无闹钟时为 "无"）
         views.setTextViewText(R.id.widget_days, WidgetRenderer.applyFont(result.valueText, config));

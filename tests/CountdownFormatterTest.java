@@ -454,6 +454,49 @@ public class CountdownFormatterTest {
         assertEq(1_798_440_000_000L, GeelyFormatter.normalizeExpireAtMillis(1_798_440_000L, nowMs), "expire epoch sec");
         assertEq(1_798_440_000_000L, GeelyFormatter.normalizeExpireAtMillis(1_798_440_000_000L, nowMs), "expire epoch ms");
 
+        // 熄火未锁车/未关窗状态机与 5 分钟阈值测试
+        assertEq(true, GeelyFormatter.isEngineOffParked("engine_off", 0.0, "3"), "engine_off parked");
+        assertEq(false, GeelyFormatter.isEngineOffParked("engine_running", 0.0, "3"), "engine_running not parked");
+        assertEq(false, GeelyFormatter.isEngineOffParked("engine_off", 12.0, "3"), "moving not parked");
+        assertEq(true, GeelyFormatter.isEngineOffParked("", 0.0, "3"), "park brake fallback parked");
+        assertEq(false, GeelyFormatter.isEngineOffParked("", Double.NaN, ""), "unknown not parked");
+
+        assertEq(true, GeelyFormatter.isXchangerUnlocked("0", "1"), "central 0 unlocked");
+        assertEq(true, GeelyFormatter.isXchangerUnlocked("1", "0"), "driver lock 0 unlocked");
+        assertEq(false, GeelyFormatter.isXchangerUnlocked("1", "1"), "both 1 locked");
+        assertEq(false, GeelyFormatter.isXchangerUnlocked("2", "2"), "both 2 double locked");
+        assertEq(false, GeelyFormatter.isXchangerUnlocked("", ""), "empty lock safe false");
+
+        assertEq(false, GeelyFormatter.isXchangerUnclosed(
+                new String[]{"2", "2", "2", "2"}, new int[]{0, 0, 0, 0}, "0", "0"), "all closed");
+        assertEq(true, GeelyFormatter.isXchangerUnclosed(
+                new String[]{"2", "1", "2", "2"}, new int[]{0, 0, 0, 0}, "0", "0"), "one window open");
+        assertEq(true, GeelyFormatter.isXchangerUnclosed(
+                new String[]{"2", "2", "2", "2"}, new int[]{0, 0, 15, 0}, "0", "0"), "window pos > 0");
+        assertEq(true, GeelyFormatter.isXchangerUnclosed(
+                new String[]{"2", "2", "2", "2"}, new int[]{0, 0, 0, 0}, "1", "0"), "trunk open");
+        assertEq(true, GeelyFormatter.isXchangerUnclosed(
+                new String[]{"2", "2", "2", "2"}, new int[]{0, 0, 0, 0}, "0", "1"), "hood open");
+
+        long s0 = GeelyFormatter.updateAlertSince(true, 0L, 1_000_000L);
+        assertEq(1_000_000L, s0, "alert starts");
+        assertEq(1_000_000L, GeelyFormatter.updateAlertSince(true, s0, 1_100_000L), "alert keeps start");
+        assertEq(false, GeelyFormatter.isAlertTriggered(s0, 1_000_000L + 299_000L, GeelyFormatter.ALERT_DURATION_MS), "under 5 min no alert");
+        assertEq(true, GeelyFormatter.isAlertTriggered(s0, 1_000_000L + 300_000L, GeelyFormatter.ALERT_DURATION_MS), "at 5 min alert");
+        assertEq(0L, GeelyFormatter.updateAlertSince(false, s0, 1_400_000L), "alert clears");
+        assertEq("未锁车 未关窗", GeelyFormatter.formatAlertTag(true, true), "both alert tag");
+        assertEq("未锁车", GeelyFormatter.formatAlertTag(true, false), "unlock alert tag");
+        assertEq("未关窗", GeelyFormatter.formatAlertTag(false, true), "unclosed alert tag");
+        assertEq("", GeelyFormatter.formatAlertTag(false, false), "no alert tag");
+
+        // 九宫格对齐方式边界钳制测试
+        com.oneplus.countdownwidget.WidgetConfig alignClamped =
+                new com.oneplus.countdownwidget.WidgetConfig(99, "t", "2027-01-01", 0, 50, 0, true, 100, 0, 99);
+        assertEq(com.oneplus.countdownwidget.WidgetConfig.ALIGN_BOTTOM_RIGHT, alignClamped.textAlign, "align clamp high");
+        com.oneplus.countdownwidget.WidgetConfig alignLow =
+                new com.oneplus.countdownwidget.WidgetConfig(99, "t", "2027-01-01", 0, 50, 0, true, 100, 0, -5);
+        assertEq(com.oneplus.countdownwidget.WidgetConfig.ALIGN_TOP_LEFT, alignLow.textAlign, "align clamp low");
+
         // 应用内更新语义化版本比较测试
         assertEq(true, VersionChecker.isNewerVersion("v1.11.0", "1.10.0"), "minor version newer");
         assertEq(true, VersionChecker.isNewerVersion("v2.0.0", "1.99.99"), "major version newer");
