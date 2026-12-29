@@ -245,7 +245,8 @@ public final class NotifyHubForwardManager {
                                              NotifyHubClient.VideoResult vr, Callback callback) {
         if ("done".equals(vr.status)) {
             if (!vr.videoUrl.isEmpty()) {
-                String msg = "已获取无水印视频直链" + (vr.videoSizeText.isEmpty() ? "" : ("（" + vr.videoSizeText + "）"));
+                String prefix = vr.deduplicated ? "已复用服务端已有无水印直链" : "已获取无水印视频直链";
+                String msg = prefix + (vr.videoSizeText.isEmpty() ? "" : ("（" + vr.videoSizeText + "）"));
                 SharedItemStore.updateSyncResult(appCtx, itemId, SharedItem.SYNC_SYNCED, msg, messageId, vr.videoUrl);
                 notifyListeners(itemId, true, msg);
                 if (callback != null) {

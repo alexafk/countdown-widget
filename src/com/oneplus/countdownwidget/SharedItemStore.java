@@ -139,13 +139,26 @@ public final class SharedItemStore {
                                                      String memosName, String videoUrl) {
         List<SharedItem> all = loadAll(context);
         boolean changed = false;
+        String cleanVideoUrl = videoUrl == null ? "" : videoUrl.trim();
         for (int i = 0; i < all.size(); i++) {
             SharedItem item = all.get(i);
             if (item.id.equals(id)) {
-                all.set(i, item.withSyncResult(status, message, memosName, videoUrl));
+                all.set(i, item.withSyncResult(status, message, memosName, cleanVideoUrl));
                 changed = true;
                 break;
             }
+        }
+        // 当服务端识别出同一视频号并回传相同直链时，合并移除旧的重复卡片，仅保留当前最新一条
+        if (changed && !cleanVideoUrl.isEmpty()) {
+            List<SharedItem> deduped = new ArrayList<>(all.size());
+            for (SharedItem item : all) {
+                if (!item.id.equals(id) && cleanVideoUrl.equals(item.videoUrl == null ? "" : item.videoUrl.trim())) {
+                    deleteMediaFile(item);
+                    continue;
+                }
+                deduped.add(item);
+            }
+            all = deduped;
         }
         if (changed) {
             saveAll(context, all);

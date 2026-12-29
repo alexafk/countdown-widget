@@ -34,6 +34,7 @@ public final class NotifyHubClient {
 
     public static final class VideoResult {
         public final String status; // pending | done | failed | no_action
+        public final boolean deduplicated;
         public final String memoId;
         public final String videoUrl;
         public final String videoSizeText;
@@ -41,9 +42,10 @@ public final class NotifyHubClient {
         public final String note;
         public final String error;
 
-        public VideoResult(String status, String memoId, String videoUrl, String videoSizeText,
-                           String memoPageUrl, String note, String error) {
+        public VideoResult(String status, boolean deduplicated, String memoId, String videoUrl,
+                           String videoSizeText, String memoPageUrl, String note, String error) {
             this.status = status == null ? "" : status;
+            this.deduplicated = deduplicated;
             this.memoId = memoId == null ? "" : memoId;
             this.videoUrl = videoUrl == null ? "" : videoUrl;
             this.videoSizeText = videoSizeText == null ? "" : videoSizeText;
@@ -176,6 +178,7 @@ public final class NotifyHubClient {
 
         JSONObject obj = new JSONObject(resp.body);
         String status = obj.optString("status", "");
+        boolean deduplicated = obj.optBoolean("deduplicated", false);
         String memoId = obj.optString("memoId", "");
         String videoPath = obj.optString("videoPath", "");
         String rawVideoUrl = obj.optString("videoUrl", "");
@@ -190,7 +193,7 @@ public final class NotifyHubClient {
         String memoPageUrl = NotifyHubConfig.resolveAbsoluteUrl(cfg.hookUrl, obj.optString("memoPageUrl", ""));
         String note = obj.optString("note", "");
         String error = obj.optString("error", "");
-        return new VideoResult(status, memoId, resolvedVideoUrl, videoSizeText, memoPageUrl, note, error);
+        return new VideoResult(status, deduplicated, memoId, resolvedVideoUrl, videoSizeText, memoPageUrl, note, error);
     }
 
     /**
