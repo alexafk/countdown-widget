@@ -16,6 +16,7 @@ public class NotifyHubSettingsActivity extends Activity {
 
     private EditText editHookUrl;
     private EditText editToken;
+    private EditText editMemosUrl;
     private EditText editTags;
     private Switch switchAutoForward;
     private TextView txtTestResult;
@@ -28,6 +29,7 @@ public class NotifyHubSettingsActivity extends Activity {
 
         editHookUrl = findViewById(R.id.edit_notifyhub_url);
         editToken = findViewById(R.id.edit_notifyhub_token);
+        editMemosUrl = findViewById(R.id.edit_notifyhub_memos_url);
         editTags = findViewById(R.id.edit_notifyhub_tags);
         switchAutoForward = findViewById(R.id.switch_auto_forward);
         txtTestResult = findViewById(R.id.txt_test_result);
@@ -36,6 +38,7 @@ public class NotifyHubSettingsActivity extends Activity {
         NotifyHubConfig cfg = NotifyHubPreferences.load(this);
         editHookUrl.setText(cfg.hookUrl);
         editToken.setText(cfg.token);
+        editMemosUrl.setText(cfg.memosUrl);
         editTags.setText(cfg.tags);
         switchAutoForward.setChecked(cfg.autoForward);
 
@@ -73,7 +76,8 @@ public class NotifyHubSettingsActivity extends Activity {
                 editHookUrl.getText() == null ? "" : editHookUrl.getText().toString(),
                 editToken.getText() == null ? "" : editToken.getText().toString(),
                 editTags.getText() == null ? "" : editTags.getText().toString(),
-                switchAutoForward.isChecked()
+                switchAutoForward.isChecked(),
+                editMemosUrl.getText() == null ? "" : editMemosUrl.getText().toString()
         );
     }
 

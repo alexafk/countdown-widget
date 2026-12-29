@@ -21,12 +21,18 @@ public final class NotifyHubConfig {
     public final String token;
     public final String tags;
     public final boolean autoForward;
+    public final String memosUrl;
 
     public NotifyHubConfig(String hookUrl, String token, String tags, boolean autoForward) {
+        this(hookUrl, token, tags, autoForward, "");
+    }
+
+    public NotifyHubConfig(String hookUrl, String token, String tags, boolean autoForward, String memosUrl) {
         this.hookUrl = normalizeHookUrl(hookUrl);
         this.token = token == null ? "" : token.trim();
         this.tags = (tags == null || tags.trim().isEmpty()) ? DEFAULT_TAGS : tags.trim();
         this.autoForward = autoForward;
+        this.memosUrl = memosUrl == null ? "" : memosUrl.trim();
     }
 
     public boolean isConfigured() {
@@ -93,6 +99,39 @@ public final class NotifyHubConfig {
     public static String buildMemosPageUrl(String hookUrl) {
         String origin = extractOrigin(hookUrl);
         return origin.isEmpty() ? DEFAULT_MEMOS_PAGE_URL : (origin + "/memos");
+    }
+
+    /**
+     * 解析当前生效的 Memos 打开地址（支持完整 URL、相对路径、纯 token 或留空回退默认 /memos）。
+     */
+    public String resolveMemosPageUrl() {
+        return resolveMemosPageUrl(this.memosUrl, this.hookUrl);
+    }
+
+    /**
+     * 解析自定义 Memos 页面链接（仅存用户本机配置，避免硬编码私有 token）。
+     */
+    public static String resolveMemosPageUrl(String customMemosUrl, String hookUrl) {
+        String trimmed = customMemosUrl == null ? "" : customMemosUrl.trim();
+        if (trimmed.isEmpty()) {
+            return buildMemosPageUrl(hookUrl);
+        }
+        String lower = trimmed.toLowerCase();
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return trimmed;
+        }
+        if (trimmed.startsWith("/")) {
+            String origin = extractOrigin(hookUrl);
+            return origin.isEmpty() ? DEFAULT_MEMOS_PAGE_URL : (origin + trimmed);
+        }
+        if (trimmed.indexOf("://") < 0 && trimmed.indexOf('/') < 0 && !trimmed.matches(".*\\s+.*")) {
+            try {
+                return buildMemosPageUrl(hookUrl) + "?token="
+                        + URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name());
+            } catch (Exception ignored) {
+            }
+        }
+        return trimmed;
     }
 
     /**

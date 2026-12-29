@@ -13,6 +13,7 @@ public final class NotifyHubPreferences {
     private static final String KEY_TOKEN = "hook_token";
     private static final String KEY_TAGS = "tags";
     private static final String KEY_AUTO_FORWARD = "auto_forward";
+    private static final String KEY_MEMOS_URL = "memos_url";
 
     private NotifyHubPreferences() {
     }
@@ -27,6 +28,7 @@ public final class NotifyHubPreferences {
                 .putString(KEY_TOKEN, config.token)
                 .putString(KEY_TAGS, config.tags)
                 .putBoolean(KEY_AUTO_FORWARD, config.autoForward)
+                .putString(KEY_MEMOS_URL, config.memosUrl)
                 .commit();
     }
 
@@ -36,7 +38,8 @@ public final class NotifyHubPreferences {
                 p.getString(KEY_HOOK_URL, NotifyHubConfig.DEFAULT_HOOK_URL),
                 p.getString(KEY_TOKEN, ""),
                 p.getString(KEY_TAGS, NotifyHubConfig.DEFAULT_TAGS),
-                p.getBoolean(KEY_AUTO_FORWARD, true)
+                p.getBoolean(KEY_AUTO_FORWARD, true),
+                p.getString(KEY_MEMOS_URL, "")
         );
     }
 }

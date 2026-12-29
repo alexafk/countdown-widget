@@ -325,7 +325,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 NotifyHubConfig cfg = NotifyHubPreferences.load(MainActivity.this);
-                openUrl(NotifyHubConfig.buildMemosPageUrl(cfg.hookUrl));
+                openUrl(cfg.resolveMemosPageUrl());
             }
         });
 
@@ -387,7 +387,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.16.1";
+        return "1.16.2";
     }
 
     private void triggerRefreshAll() {
