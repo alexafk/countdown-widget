@@ -14,7 +14,7 @@ import java.util.Set;
 public final class NotifyHubConfig {
 
     public static final String DEFAULT_HOOK_URL = "https://msg.kapen.com/hook/wechat";
-    public static final String DEFAULT_MEMOS_PAGE_URL = "https://msg.kapen.com/memos";
+    public static final String DEFAULT_MEMOS_PAGE_URL = "https://msg.kapen.com/memos?token=nhm_DmwuLVKAQhd3qePK";
     public static final String DEFAULT_TAGS = "微信收藏";
 
     public final String hookUrl;
@@ -109,11 +109,15 @@ public final class NotifyHubConfig {
     }
 
     /**
-     * 解析自定义 Memos 页面链接（仅存用户本机配置，避免硬编码私有 token）。
+     * 解析自定义 Memos 页面链接（留空且为默认域名时使用内置公开链接）。
      */
     public static String resolveMemosPageUrl(String customMemosUrl, String hookUrl) {
         String trimmed = customMemosUrl == null ? "" : customMemosUrl.trim();
         if (trimmed.isEmpty()) {
+            String origin = extractOrigin(hookUrl);
+            if (origin.isEmpty() || "https://msg.kapen.com".equalsIgnoreCase(origin)) {
+                return DEFAULT_MEMOS_PAGE_URL;
+            }
             return buildMemosPageUrl(hookUrl);
         }
         String lower = trimmed.toLowerCase();

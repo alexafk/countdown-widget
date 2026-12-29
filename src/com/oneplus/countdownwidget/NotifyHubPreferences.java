@@ -39,7 +39,7 @@ public final class NotifyHubPreferences {
                 p.getString(KEY_TOKEN, ""),
                 p.getString(KEY_TAGS, NotifyHubConfig.DEFAULT_TAGS),
                 p.getBoolean(KEY_AUTO_FORWARD, true),
-                p.getString(KEY_MEMOS_URL, "")
+                p.getString(KEY_MEMOS_URL, NotifyHubConfig.DEFAULT_MEMOS_PAGE_URL)
         );
     }
 }

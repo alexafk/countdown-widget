@@ -387,7 +387,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.16.2";
+        return "1.16.3";
     }
 
     private void triggerRefreshAll() {

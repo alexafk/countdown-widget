@@ -262,9 +262,12 @@ public class CountdownFormatterTest {
         assertEq("https://msg.kapen.com/memos?token=demo_tok_123",
                 NotifyHubConfig.resolveMemosPageUrl("demo_tok_123", "https://msg.kapen.com/hook/wechat"),
                 "resolve memos token shorthand");
-        assertEq("https://msg.kapen.com/memos",
+        assertEq(NotifyHubConfig.DEFAULT_MEMOS_PAGE_URL,
                 NotifyHubConfig.resolveMemosPageUrl("", "https://msg.kapen.com/hook/wechat"),
                 "resolve empty custom memos url fallback");
+        assertEq("http://192.168.1.10:1001/memos",
+                NotifyHubConfig.resolveMemosPageUrl("", "http://192.168.1.10:1001/hook/wechat"),
+                "resolve empty custom memos url for custom origin");
 
         // 时钟天气格式化与刷新冷却判断测试
         assertEq("晴", WeatherFormatter.describeWmoCode(0), "wmo 0 clear");
