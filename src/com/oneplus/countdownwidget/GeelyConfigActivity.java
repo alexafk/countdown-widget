@@ -26,6 +26,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -55,6 +56,7 @@ public class GeelyConfigActivity extends Activity {
     private View previewCard;
     private TextView previewRange;
     private TextView previewUnit;
+    private ImageView previewAlertIcon;
     private TextView previewAlert;
     private TextView previewSub;
 
@@ -170,6 +172,7 @@ public class GeelyConfigActivity extends Activity {
         previewCard = findViewById(R.id.car_preview_card);
         previewRange = findViewById(R.id.preview_car_range);
         previewUnit = findViewById(R.id.preview_car_unit);
+        previewAlertIcon = findViewById(R.id.preview_car_alert_icon);
         previewAlert = findViewById(R.id.preview_car_alert);
         previewSub = findViewById(R.id.preview_car_sub);
 
@@ -651,13 +654,24 @@ public class GeelyConfigActivity extends Activity {
         previewUnit.setTextColor(unitColor);
         previewUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * factor);
 
-        String alertTag = GeelyPreferences.getAlertTag(this, System.currentTimeMillis());
-        if (alertTag.isEmpty()) {
-            previewAlert.setVisibility(View.GONE);
+        long now = System.currentTimeMillis();
+        boolean unlockedAlert = GeelyPreferences.isUnlockedAlertActive(this, now);
+        boolean unclosedAlert = GeelyPreferences.isUnclosedAlertActive(this, now);
+        if (unlockedAlert) {
+            int iconPx = Math.round(24f * factor * density);
+            previewAlertIcon.setVisibility(View.VISIBLE);
+            previewAlertIcon.setImageBitmap(CarRangeWidgetRenderer.createUnlockedIconBitmap(iconPx));
         } else {
+            previewAlertIcon.setVisibility(View.GONE);
+        }
+
+        if (unclosedAlert) {
             previewAlert.setVisibility(View.VISIBLE);
-            previewAlert.setText(alertTag);
-            previewAlert.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f * factor);
+            previewAlert.setText("未关窗");
+            previewAlert.setTextColor(0xFFFF3B30);
+            previewAlert.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f * factor);
+        } else {
+            previewAlert.setVisibility(View.GONE);
         }
 
         previewSub.setText(GeelyFormatter.formatSubLine(soc, mins));

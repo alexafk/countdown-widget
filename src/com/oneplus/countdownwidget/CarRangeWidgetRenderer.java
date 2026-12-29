@@ -6,6 +6,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
@@ -68,15 +71,15 @@ public final class CarRangeWidgetRenderer {
 
         float scale = Math.max(0.6f, Math.min(1.6f, style.fontScalePercent / 100f));
         float minDim = Math.min(widthDp, heightDp);
-        String alertTag = GeelyPreferences.getAlertTag(context, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        boolean unlockedAlert = GeelyPreferences.isUnlockedAlertActive(context, now);
+        boolean unclosedAlert = GeelyPreferences.isUnclosedAlertActive(context, now);
         float rangeSp = clamp(minDim * 0.30f, 16f, 40f) * scale;
-        if (!alertTag.isEmpty()) {
-            // 有红字提醒时微缩主数字，保证 1×1 格子里「数字 + KM + 未锁车」同排完整展示
-            rangeSp = Math.max(14f, rangeSp * 0.84f);
+        if (unclosedAlert) {
+            // 仅在需要同排显示「未关窗」文字时微缩主数字；纯开锁图标保持主数字醒目
+            rangeSp = Math.max(14f, rangeSp * 0.90f);
         }
-        float unitSp = alertTag.isEmpty()
-                ? clamp(rangeSp * 0.36f, 8.5f, 15f)
-                : clamp(rangeSp * 0.36f, 8f, 14f);
+        float unitSp = clamp(rangeSp * 0.36f, 8.5f, 15f);
         float subSp = clamp(minDim * 0.145f, 9f, 17f) * scale;
 
         int numColor = palette.valueColor;
@@ -93,14 +96,22 @@ public final class CarRangeWidgetRenderer {
 
         views.setInt(R.id.car_widget_content, "setGravity", WidgetRenderer.resolveGravity(style.textAlign));
 
-        if (alertTag.isEmpty()) {
-            views.setViewVisibility(R.id.car_widget_alert, View.GONE);
+        if (unlockedAlert) {
+            int iconPx = Math.round(clamp(rangeSp * 0.85f, 15f, 28f) * density);
+            views.setViewVisibility(R.id.car_widget_alert_icon, View.VISIBLE);
+            views.setImageViewBitmap(R.id.car_widget_alert_icon, createUnlockedIconBitmap(iconPx));
         } else {
+            views.setViewVisibility(R.id.car_widget_alert_icon, View.GONE);
+        }
+
+        if (unclosedAlert) {
             views.setViewVisibility(R.id.car_widget_alert, View.VISIBLE);
-            views.setTextViewText(R.id.car_widget_alert, alertTag);
-            views.setTextColor(R.id.car_widget_alert, 0xFFFF5252);
+            views.setTextViewText(R.id.car_widget_alert, "未关窗");
+            views.setTextColor(R.id.car_widget_alert, 0xFFFF3B30);
             views.setTextViewTextSize(R.id.car_widget_alert, TypedValue.COMPLEX_UNIT_SP,
-                    clamp(unitSp * 0.92f, 8f, 12.5f));
+                    clamp(unitSp * 1.0f, 9f, 13.5f));
+        } else {
+            views.setViewVisibility(R.id.car_widget_alert, View.GONE);
         }
 
         views.setTextViewText(R.id.car_widget_sub, GeelyFormatter.formatSubLine(batteryPercent, minutesToFull));
@@ -283,6 +294,64 @@ public final class CarRangeWidgetRenderer {
             GeelyPreferences.saveXchangerSession(appCtx, session.jwt, session.userId, session.expireAtMillis);
             return GeelyApiClient.getXchangerVehicleStatus(sn, session.jwt, session.userId, vin);
         }
+    }
+
+    /**
+     * 绘制高清红色「未锁车/开锁」图标（带柔和深色投影，保证在复杂花纹壁纸上依然醒目）。
+     */
+    public static Bitmap createUnlockedIconBitmap(int sizePx) {
+        int size = Math.max(24, sizePx);
+        float s = size;
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+
+        RectF bodyRect = new RectF(0.18f * s, 0.46f * s, 0.82f * s, 0.92f * s);
+        float bodyRadius = 0.11f * s;
+        // 锁梁外框：从左侧 (0.30, 0.48) 向上到圆弧顶，右侧在锁身顶部上方明显断开形成打开大缺口
+        RectF shackleArc = new RectF(0.30f * s, 0.08f * s, 0.78f * s, 0.52f * s);
+        float shackleStroke = 0.115f * s;
+
+        Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        shadowPaint.setColor(0x99000000);
+        float shOffset = 0.03f * s;
+
+        // 投影层：锁身 + 锁梁
+        shadowPaint.setStyle(Paint.Style.FILL);
+        RectF shadowBody = new RectF(bodyRect);
+        shadowBody.offset(0f, shOffset);
+        canvas.drawRoundRect(shadowBody, bodyRadius, bodyRadius, shadowPaint);
+
+        shadowPaint.setStyle(Paint.Style.STROKE);
+        shadowPaint.setStrokeWidth(shackleStroke + 0.02f * s);
+        shadowPaint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawLine(0.30f * s, 0.48f * s + shOffset, 0.30f * s, 0.30f * s + shOffset, shadowPaint);
+        RectF shadowArc = new RectF(shackleArc);
+        shadowArc.offset(0f, shOffset);
+        canvas.drawArc(shadowArc, 180f, 145f, false, shadowPaint);
+
+        // 主体亮红色：锁梁 + 锁身
+        Paint redPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        redPaint.setColor(0xFFFF3B30);
+        redPaint.setStyle(Paint.Style.STROKE);
+        redPaint.setStrokeWidth(shackleStroke);
+        redPaint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawLine(0.30f * s, 0.48f * s, 0.30f * s, 0.30f * s, redPaint);
+        canvas.drawArc(shackleArc, 180f, 145f, false, redPaint);
+
+        redPaint.setStyle(Paint.Style.FILL);
+        canvas.drawRoundRect(bodyRect, bodyRadius, bodyRadius, redPaint);
+
+        // 白色钥匙孔增强「锁」的辨识度
+        Paint holePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        holePaint.setColor(0xF2FFFFFF);
+        holePaint.setStyle(Paint.Style.FILL);
+        canvas.drawCircle(0.50f * s, 0.64f * s, 0.075f * s, holePaint);
+        holePaint.setStyle(Paint.Style.STROKE);
+        holePaint.setStrokeWidth(0.068f * s);
+        holePaint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawLine(0.50f * s, 0.66f * s, 0.50f * s, 0.79f * s, holePaint);
+
+        return bmp;
     }
 
     private static float clamp(float value, float min, float max) {
