@@ -1,6 +1,8 @@
 package com.oneplus.countdownwidget;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -91,6 +93,73 @@ public final class NotifyHubConfig {
     public static String buildMemosPageUrl(String hookUrl) {
         String origin = extractOrigin(hookUrl);
         return origin.isEmpty() ? DEFAULT_MEMOS_PAGE_URL : (origin + "/memos");
+    }
+
+    /**
+     * 根据 Hook 地址与消息 ID 推导采集结果回查地址。
+     * 支持 /hook/{slug}、/hook/{slug}/{token} 与 /api/v1/messages。
+     */
+    public static String buildHookResultUrl(String hookUrl, String messageId) {
+        String norm = normalizeHookUrl(hookUrl);
+        String msgId = messageId == null ? "" : messageId.trim();
+        if (norm.isEmpty() || msgId.isEmpty()) {
+            return "";
+        }
+        String origin = extractOrigin(norm);
+        if (origin.isEmpty()) {
+            return "";
+        }
+        try {
+            URI uri = URI.create(norm);
+            String path = uri.getPath();
+            if (path == null) {
+                return "";
+            }
+            while (path.endsWith("/")) {
+                path = path.substring(0, path.length() - 1);
+            }
+            String encMsgId = URLEncoder.encode(msgId, StandardCharsets.UTF_8.name());
+            if (path.endsWith("/api/v1/messages")) {
+                return origin + "/api/v1/messages/" + encMsgId + "/result";
+            }
+            if (path.startsWith("/hook/")) {
+                String rest = path.substring("/hook/".length());
+                String[] parts = rest.split("/");
+                if (parts.length == 1 && !parts[0].isEmpty()) {
+                    return origin + "/hook/" + parts[0] + "/result/" + encMsgId;
+                }
+                if (parts.length == 2 && !parts[0].isEmpty() && !parts[1].isEmpty()) {
+                    String encTok = URLEncoder.encode(parts[1], StandardCharsets.UTF_8.name());
+                    return origin + "/hook/" + parts[0] + "/result/" + encMsgId + "?token=" + encTok;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    /**
+     * 将服务端返回的相对媒体路径补全为与 Hook 地址同源同协议的绝对 URL。
+     */
+    public static String resolveAbsoluteUrl(String hookUrl, String pathOrUrl) {
+        if (pathOrUrl == null) {
+            return "";
+        }
+        String val = pathOrUrl.trim();
+        if (val.isEmpty()) {
+            return "";
+        }
+        String lower = val.toLowerCase();
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return val;
+        }
+        if (val.startsWith("/")) {
+            String origin = extractOrigin(hookUrl);
+            if (!origin.isEmpty()) {
+                return origin + val;
+            }
+        }
+        return val;
     }
 
     /**

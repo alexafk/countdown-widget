@@ -32,6 +32,27 @@ public final class NotifyHubClient {
         }
     }
 
+    public static final class VideoResult {
+        public final String status; // pending | done | failed | no_action
+        public final String memoId;
+        public final String videoUrl;
+        public final String videoSizeText;
+        public final String memoPageUrl;
+        public final String note;
+        public final String error;
+
+        public VideoResult(String status, String memoId, String videoUrl, String videoSizeText,
+                           String memoPageUrl, String note, String error) {
+            this.status = status == null ? "" : status;
+            this.memoId = memoId == null ? "" : memoId;
+            this.videoUrl = videoUrl == null ? "" : videoUrl;
+            this.videoSizeText = videoSizeText == null ? "" : videoSizeText;
+            this.memoPageUrl = memoPageUrl == null ? "" : memoPageUrl;
+            this.note = note == null ? "" : note;
+            this.error = error == null ? "" : error;
+        }
+    }
+
     private static final class HttpResponse {
         final int code;
         final String body;
@@ -128,6 +149,48 @@ public final class NotifyHubClient {
                 ? ("已转发至 NotifyHub，服务端已触发 " + queued + " 个采集/推送动作")
                 : "已转发至 NotifyHub（未命中启用规则，请检查规则引擎配置）";
         return new SendResult(msgId, queued, summary);
+    }
+
+    /**
+     * 回查指定消息的视频号采集结果及可公网访问的 HMAC 签名直链。
+     */
+    public static VideoResult fetchHookResult(NotifyHubConfig cfg, String messageId) throws Exception {
+        if (cfg == null || !cfg.isConfigured()) {
+            throw new IllegalStateException("请先配置 NotifyHub Hook 推送地址");
+        }
+        String resultUrl = NotifyHubConfig.buildHookResultUrl(cfg.hookUrl, messageId);
+        if (resultUrl.isEmpty()) {
+            throw new IllegalArgumentException("无法推导采集结果查询地址，请确认 Hook 地址格式");
+        }
+
+        HttpResponse resp = requestJson("GET", resultUrl, cfg.token, null);
+        if (resp.code == 401 || resp.code == 403) {
+            throw new RuntimeException("Token 校验失败 (HTTP " + resp.code + ")，请检查 NotifyHub 接口 Token");
+        }
+        if (resp.code == 404) {
+            throw new RuntimeException("未找到该消息的采集结果 (HTTP 404)");
+        }
+        if (resp.code < 200 || resp.code >= 300) {
+            throw new RuntimeException("查询采集结果失败 (HTTP " + resp.code + ")：" + extractError(resp.body));
+        }
+
+        JSONObject obj = new JSONObject(resp.body);
+        String status = obj.optString("status", "");
+        String memoId = obj.optString("memoId", "");
+        String videoPath = obj.optString("videoPath", "");
+        String rawVideoUrl = obj.optString("videoUrl", "");
+        // 优先用相对签名路径与用户配置的 HTTPS Hook 域名拼接，防止反代协议头缺失导致 http://
+        String resolvedVideoUrl;
+        if (videoPath != null && videoPath.startsWith("/")) {
+            resolvedVideoUrl = NotifyHubConfig.resolveAbsoluteUrl(cfg.hookUrl, videoPath);
+        } else {
+            resolvedVideoUrl = NotifyHubConfig.resolveAbsoluteUrl(cfg.hookUrl, rawVideoUrl);
+        }
+        String videoSizeText = obj.optString("videoSizeText", "");
+        String memoPageUrl = NotifyHubConfig.resolveAbsoluteUrl(cfg.hookUrl, obj.optString("memoPageUrl", ""));
+        String note = obj.optString("note", "");
+        String error = obj.optString("error", "");
+        return new VideoResult(status, memoId, resolvedVideoUrl, videoSizeText, memoPageUrl, note, error);
     }
 
     /**

@@ -65,6 +65,24 @@ public class MainActivity extends Activity {
 
     private int currentTab = TAB_WIDGETS;
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
+    private final NotifyHubForwardManager.UpdateListener forwardUpdateListener =
+            new NotifyHubForwardManager.UpdateListener() {
+                @Override
+                public void onItemUpdated(String itemId, final boolean gotVideoUrl, final String message) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing()) {
+                                return;
+                            }
+                            refreshSharedList();
+                            if (gotVideoUrl && message != null && !message.isEmpty()) {
+                                Toast.makeText(MainActivity.this, "✓ " + message, Toast.LENGTH_LONG).show();
+                            }
+                        }
+                    });
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -221,6 +239,18 @@ public class MainActivity extends Activity {
         }
         switchTab(currentTab);
         refreshSharedList();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        NotifyHubForwardManager.addUpdateListener(forwardUpdateListener);
+    }
+
+    @Override
+    protected void onStop() {
+        NotifyHubForwardManager.removeUpdateListener(forwardUpdateListener);
+        super.onStop();
     }
 
     @Override
@@ -508,10 +538,10 @@ public class MainActivity extends Activity {
         if (!SharedItem.SYNC_NONE.equals(item.memosStatus)) {
             TextView syncBadge = new TextView(this);
             int badgeColor = 0xFF64748B;
-            String syncLabel = "转发中";
+            String syncLabel = SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type) ? "解析直链中…" : "转发中";
             if (SharedItem.SYNC_SYNCED.equals(item.memosStatus)) {
                 badgeColor = 0xFF10B981;
-                syncLabel = "已发 NotifyHub";
+                syncLabel = item.hasVideoUrl() ? "已获直链" : "已发 NotifyHub";
             } else if (SharedItem.SYNC_FAILED.equals(item.memosStatus)) {
                 badgeColor = 0xFFEF4444;
                 syncLabel = "转发失败";
@@ -551,7 +581,7 @@ public class MainActivity extends Activity {
             card.addView(subTv);
         }
 
-        // 转发失败时展示具体错误原因，便于排查
+        // 转发失败时展示具体错误原因；视频号未获直链时展示服务端提示
         if (SharedItem.SYNC_FAILED.equals(item.memosStatus)
                 && item.memosMessage != null && !item.memosMessage.isEmpty()) {
             TextView errTv = new TextView(this);
@@ -566,6 +596,77 @@ public class MainActivity extends Activity {
             errLp.topMargin = Math.round(4 * density);
             errTv.setLayoutParams(errLp);
             card.addView(errTv);
+        } else if (SharedItem.SYNC_SYNCED.equals(item.memosStatus)
+                && SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type)
+                && !item.hasVideoUrl()
+                && item.memosMessage != null && !item.memosMessage.isEmpty()) {
+            TextView noteTv = new TextView(this);
+            noteTv.setText("提示：" + item.memosMessage);
+            noteTv.setTextSize(11f);
+            noteTv.setTextColor(0xFFD97706);
+            noteTv.setMaxLines(3);
+            LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            noteLp.topMargin = Math.round(4 * density);
+            noteTv.setLayoutParams(noteLp);
+            card.addView(noteTv);
+        }
+
+        // 已获取远端无水印 MP4 直链时在卡片内醒目展示并单开专属操作行（避免小屏拥挤溢出）
+        if (item.hasVideoUrl()) {
+            String prefix = "🎬 无水印直链";
+            if (item.memosMessage != null) {
+                int lp = item.memosMessage.indexOf('（');
+                int rp = item.memosMessage.indexOf('）');
+                if (lp >= 0 && rp > lp) {
+                    prefix += item.memosMessage.substring(lp, rp + 1);
+                }
+            }
+            TextView videoUrlTv = new TextView(this);
+            videoUrlTv.setText(prefix + "：" + item.videoUrl);
+            videoUrlTv.setTextSize(12f);
+            videoUrlTv.setTextColor(0xFF10B981);
+            videoUrlTv.setMaxLines(2);
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            vLp.topMargin = Math.round(6 * density);
+            videoUrlTv.setLayoutParams(vLp);
+            videoUrlTv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openUrl(item.videoUrl);
+                }
+            });
+            card.addView(videoUrlTv);
+
+            LinearLayout videoActions = new LinearLayout(this);
+            videoActions.setOrientation(LinearLayout.HORIZONTAL);
+            videoActions.setGravity(Gravity.END);
+            LinearLayout.LayoutParams vaLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            vaLp.topMargin = Math.round(6 * density);
+            videoActions.setLayoutParams(vaLp);
+            videoActions.addView(makeActionChip("播放直链", 0xFF10B981, density,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            openUrl(item.videoUrl);
+                        }
+                    }));
+            videoActions.addView(makeActionChip("复制直链", getColor(R.color.accent_blue), density,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            copyText(item.videoUrl);
+                        }
+                    }));
+            card.addView(videoActions);
         }
 
         if (item.isMedia() && item.filePath != null && new File(item.filePath).exists()) {
@@ -606,6 +707,17 @@ public class MainActivity extends Activity {
                         }
                     }));
         } else if (item.hasUrl()) {
+            if (SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type)
+                    && SharedItem.SYNC_SYNCED.equals(item.memosStatus)
+                    && !item.hasVideoUrl()) {
+                actions.addView(makeActionChip("获取直链", 0xFF10B981, density,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                triggerVideoUrlRefresh(item);
+                            }
+                        }));
+            }
             String syncText = SharedItem.SYNC_SYNCED.equals(item.memosStatus) ? "重发"
                     : (SharedItem.SYNC_FAILED.equals(item.memosStatus) ? "重试" : "发到 NotifyHub");
             actions.addView(makeActionChip(syncText, 0xFF10B981, density,
@@ -784,6 +896,30 @@ public class MainActivity extends Activity {
         }
         Toast.makeText(this, "正在转发链接至 NotifyHub…", Toast.LENGTH_SHORT).show();
         NotifyHubForwardManager.forwardItemAsync(this, item, new NotifyHubForwardManager.Callback() {
+            @Override
+            public void onComplete(final boolean success, final String message) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshSharedList();
+                        Toast.makeText(MainActivity.this,
+                                (success ? "✓ " : "✗ ") + message, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+        refreshSharedList();
+    }
+
+    private void triggerVideoUrlRefresh(final SharedItem item) {
+        NotifyHubConfig cfg = NotifyHubPreferences.load(this);
+        if (!cfg.isConfigured()) {
+            Toast.makeText(this, "请先在“NotifyHub 转发设置”中填写 Hook 地址", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(this, NotifyHubSettingsActivity.class));
+            return;
+        }
+        Toast.makeText(this, "正在向 NotifyHub 获取无水印视频直链…", Toast.LENGTH_SHORT).show();
+        NotifyHubForwardManager.refreshVideoUrlAsync(this, item, new NotifyHubForwardManager.Callback() {
             @Override
             public void onComplete(final boolean success, final String message) {
                 runOnUiThread(new Runnable() {

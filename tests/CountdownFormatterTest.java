@@ -235,6 +235,24 @@ public class CountdownFormatterTest {
         assertEq("微信收藏", nhTags.get(0), "first tag");
         assertEq("重要", nhTags.get(1), "second tag");
         assertEq("阅读", nhTags.get(2), "third tag");
+        assertEq("https://msg.kapen.com/hook/wechat/result/msg_123",
+                NotifyHubConfig.buildHookResultUrl("https://msg.kapen.com/hook/wechat", "msg_123"),
+                "derive hook result url");
+        assertEq("https://msg.kapen.com/hook/wechat/result/msg_123?token=tok1",
+                NotifyHubConfig.buildHookResultUrl("https://msg.kapen.com/hook/wechat/tok1", "msg_123"),
+                "derive hook result url with path token");
+        assertEq("https://msg.kapen.com/api/v1/messages/msg_123/result",
+                NotifyHubConfig.buildHookResultUrl("https://msg.kapen.com/api/v1/messages", "msg_123"),
+                "derive api v1 result url");
+        assertEq("https://msg.kapen.com/media/v/memo_1/sig/video.mp4",
+                NotifyHubConfig.resolveAbsoluteUrl("https://msg.kapen.com/hook/wechat", "/media/v/memo_1/sig/video.mp4"),
+                "resolve relative signed media url");
+        assertEq("https://cdn.example.com/v.mp4",
+                NotifyHubConfig.resolveAbsoluteUrl("https://msg.kapen.com/hook/wechat", "https://cdn.example.com/v.mp4"),
+                "keep absolute video url");
+        assertEq("http://192.168.1.10:1001/media/v/m1/s1/video.mp4",
+                NotifyHubConfig.resolveAbsoluteUrl("http://192.168.1.10:1001/hook/wechat", "/media/v/m1/s1/video.mp4"),
+                "resolve relative media url with port");
 
         // 时钟天气格式化与刷新冷却判断测试
         assertEq("晴", WeatherFormatter.describeWmoCode(0), "wmo 0 clear");
