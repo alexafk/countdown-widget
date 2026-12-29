@@ -86,10 +86,8 @@ public class ShareReceiveActivity extends Activity {
                         String msg;
                         if (result.addedCount > 0) {
                             msg = "已提取并保存 " + result.addedCount + " 条链接";
-                        } else if (result.retriggeredCount > 0) {
-                            msg = "链接已存在，正在重新解析无水印直链并同步到 Memos";
                         } else if (result.foundCount > 0) {
-                            msg = "链接已存在，未重复添加";
+                            msg = "链接已存在，已跳过重复采集";
                         } else if (!result.errorHint.isEmpty()) {
                             msg = "解析失败：" + result.errorHint;
                         } else if (result.fromZip) {
@@ -193,20 +191,8 @@ public class ShareReceiveActivity extends Activity {
                     }
                 }
             }
-        } else if (!items.isEmpty()) {
-            MemosConfig memosCfg = MemosPreferences.load(this);
-            if (memosCfg.isConfigured() && memosCfg.autoSync) {
-                for (SharedItem candidate : items) {
-                    if (SharedItemParser.TYPE_WECHAT_VIDEO.equals(candidate.type) && candidate.hasUrl()) {
-                        SharedItem existing = SharedItemStore.findByUrl(this, candidate.url);
-                        if (existing != null && !existing.hasVideoUrl()) {
-                            MemosSyncManager.syncItemAsync(this, existing, null);
-                            retriggered++;
-                        }
-                    }
-                }
-            }
         }
+        // 每个链接只允许采集一次：已存在链接不再自动重新采集或新建 Memo
         return new HandleResult(added, items.size(), retriggered, fromZip, firstError);
     }
 

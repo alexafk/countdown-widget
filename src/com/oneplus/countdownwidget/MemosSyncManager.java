@@ -4,6 +4,8 @@ import android.content.Context;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 统一编排：抓取公众号 HTML -> 转换为高保真 Markdown -> 转存图片到 Memos -> 创建 Memo -> 回写状态。
@@ -11,6 +13,7 @@ import java.util.List;
 public final class MemosSyncManager {
 
     private static final int MAX_IMAGES_PER_ARTICLE = 30;
+    private static final Set<String> IN_FLIGHT_URLS = ConcurrentHashMap.newKeySet();
 
     public interface Callback {
         void onComplete(boolean success, String message);
@@ -21,20 +24,33 @@ public final class MemosSyncManager {
 
     public static void syncItemAsync(final Context context, final SharedItem item, final Callback callback) {
         final Context appContext = context.getApplicationContext();
+        final String dedupKey = item.hasUrl() ? SharedItemParser.normalizeWeChatUrl(item.url) : "";
+        if (!dedupKey.isEmpty() && !IN_FLIGHT_URLS.add(dedupKey)) {
+            if (callback != null) {
+                callback.onComplete(false, "该链接正在采集中，请勿重复提交");
+            }
+            return;
+        }
         SharedItemStore.updateSyncStatus(appContext, item.id, SharedItem.SYNC_SYNCING, "同步中…", "");
         new Thread(new Runnable() {
             @Override
             public void run() {
-                MemosClient.CreateResult result = syncItemBlocking(appContext, item);
-                SharedItemStore.updateSyncStatus(
-                        appContext,
-                        item.id,
-                        result.success ? SharedItem.SYNC_SYNCED : SharedItem.SYNC_FAILED,
-                        result.message,
-                        result.memoName
-                );
-                if (callback != null) {
-                    callback.onComplete(result.success, result.message);
+                try {
+                    MemosClient.CreateResult result = syncItemBlocking(appContext, item);
+                    SharedItemStore.updateSyncStatus(
+                            appContext,
+                            item.id,
+                            result.success ? SharedItem.SYNC_SYNCED : SharedItem.SYNC_FAILED,
+                            result.message,
+                            result.memoName
+                    );
+                    if (callback != null) {
+                        callback.onComplete(result.success, result.message);
+                    }
+                } finally {
+                    if (!dedupKey.isEmpty()) {
+                        IN_FLIGHT_URLS.remove(dedupKey);
+                    }
                 }
             }
         }).start();

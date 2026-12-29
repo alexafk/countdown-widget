@@ -17,8 +17,9 @@ public final class WeChatArticleFetcher {
             + "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36 "
             + "MicroMessenger/8.0.50.2701";
 
-    private static final int CONNECT_TIMEOUT_MS = 10_000;
-    private static final int READ_TIMEOUT_MS = 15_000;
+    private static final int CONNECT_TIMEOUT_MS = 15_000;
+    private static final int READ_TIMEOUT_MS = 25_000;
+    private static final int MAX_FETCH_ATTEMPTS = 2;
     private static final int MAX_REDIRECTS = 5;
     private static final int MAX_HTML_BYTES = 5 * 1024 * 1024;
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -40,17 +41,36 @@ public final class WeChatArticleFetcher {
 
     public static String fetchHtml(String urlStr) throws Exception {
         String normalized = upgradeWeChatHttpToHttps(urlStr);
-        HttpURLConnection conn = openWithRedirects(normalized, "https://mp.weixin.qq.com/");
-        try {
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) {
-                throw new Exception("抓取失败 HTTP " + code);
+        Exception lastErr = null;
+        for (int attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
+            HttpURLConnection conn = null;
+            try {
+                conn = openWithRedirects(normalized, "https://mp.weixin.qq.com/");
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    throw new Exception("抓取失败 HTTP " + code);
+                }
+                byte[] bytes = readAll(conn.getInputStream(), MAX_HTML_BYTES);
+                return new String(bytes, StandardCharsets.UTF_8);
+            } catch (java.net.SocketTimeoutException | java.net.ConnectException e) {
+                lastErr = e;
+                if (attempt < MAX_FETCH_ATTEMPTS) {
+                    try {
+                        Thread.sleep(1500L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw e;
+                    }
+                    continue;
+                }
+                throw e;
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
             }
-            byte[] bytes = readAll(conn.getInputStream(), MAX_HTML_BYTES);
-            return new String(bytes, StandardCharsets.UTF_8);
-        } finally {
-            conn.disconnect();
         }
+        throw lastErr != null ? lastErr : new Exception("抓取失败");
     }
 
     public static ImageData downloadImage(String imageUrl, int index) {

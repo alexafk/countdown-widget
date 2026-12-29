@@ -83,15 +83,16 @@ public final class SharedItemStore {
         for (SharedItem candidate : newItems) {
             boolean duplicate = false;
             if (candidate.hasUrl()) {
+                String candKey = SharedItemParser.normalizeWeChatUrl(candidate.url);
                 for (SharedItem old : existing) {
-                    if (candidate.url.equals(old.url)) {
+                    if (old.hasUrl() && candKey.equals(SharedItemParser.normalizeWeChatUrl(old.url))) {
                         duplicate = true;
                         break;
                     }
                 }
                 if (!duplicate) {
                     for (SharedItem justAdded : added) {
-                        if (candidate.url.equals(justAdded.url)) {
+                        if (justAdded.hasUrl() && candKey.equals(SharedItemParser.normalizeWeChatUrl(justAdded.url))) {
                             duplicate = true;
                             break;
                         }
