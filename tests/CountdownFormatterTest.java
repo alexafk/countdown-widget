@@ -489,6 +489,27 @@ public class CountdownFormatterTest {
         assertEq("未关窗", GeelyFormatter.formatAlertTag(false, true), "unclosed alert tag");
         assertEq("", GeelyFormatter.formatAlertTag(false, false), "no alert tag");
 
+        // 纯电车静止停放识别（兼容未锁车维持上电/便利电）
+        assertEq(true, GeelyFormatter.isStationaryParked("engine_running", "1", 0.0, "", false), "ev running speed 0 um 1 parked");
+        assertEq(false, GeelyFormatter.isStationaryParked("engine_off", "13", 0.0, "1", false), "um 13 driving not parked");
+        assertEq(false, GeelyFormatter.isStationaryParked("engine_off", "0", 12.0, "1", false), "speed > 1 not parked");
+        assertEq(true, GeelyFormatter.isStationaryParked("engine_running", "", Double.NaN, "", true), "charging parked");
+        assertEq(true, GeelyFormatter.isStationaryParked("", "", Double.NaN, "1", false), "park brake 1 parked");
+        assertEq(true, GeelyFormatter.isStationaryParked("", "0", Double.NaN, "", false), "um 0 parked");
+        assertEq(false, GeelyFormatter.isStationaryParked("", "", Double.NaN, "", false), "all unknown not parked");
+        assertEq(true, GeelyFormatter.isStationaryParked("engine_running", "", 0.0, "", false), "ev speed 0 parked");
+
+        // 车载蓝牙离车时间借用与防误报状态机测试
+        long tBase = 2_000_000_000L;
+        long left10mAgo = tBase - 10L * 60_000L;
+        long borrowed = GeelyFormatter.resolveAlertSince(true, 0L, left10mAgo, tBase - 20L * 60_000L, tBase);
+        assertEq(left10mAgo, borrowed, "borrow recent leftCarAt");
+        assertEq(true, GeelyFormatter.isAlertTriggered(borrowed, tBase, GeelyFormatter.ALERT_DURATION_MS), "borrowed 10m triggers alert immediately");
+        assertEq(tBase, GeelyFormatter.resolveAlertSince(true, 0L, left10mAgo, tBase - 5L * 60_000L, tBase), "normal after leftCarAt ignores old disconnect");
+        assertEq(tBase, GeelyFormatter.resolveAlertSince(true, 0L, tBase - 25L * 3600_000L, 0L, tBase), "stale leftCarAt over 24h ignored");
+        assertEq(0L, GeelyFormatter.resolveAlertSince(false, borrowed, left10mAgo, 0L, tBase), "in car or normal resets to 0");
+        assertEq(borrowed, GeelyFormatter.resolveAlertSince(true, borrowed, tBase - 1_000L, 0L, tBase), "keep existing alert start");
+
         // 九宫格对齐方式边界钳制测试
         com.oneplus.countdownwidget.WidgetConfig alignClamped =
                 new com.oneplus.countdownwidget.WidgetConfig(99, "t", "2027-01-01", 0, 50, 0, true, 100, 0, 99);

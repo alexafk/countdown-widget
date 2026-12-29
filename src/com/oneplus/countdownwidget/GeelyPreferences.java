@@ -36,6 +36,13 @@ public final class GeelyPreferences {
     private static final String KEY_LAST_PARKED_OFF = "last_parked_off";
     private static final String KEY_LAST_UNLOCKED = "last_unlocked";
     private static final String KEY_LAST_UNCLOSED = "last_unclosed";
+    private static final String KEY_SAFETY_SUMMARY = "safety_summary";
+    private static final String KEY_LAST_UNLOCKED_NORMAL_MS = "last_unlocked_normal_ms";
+    private static final String KEY_LAST_UNCLOSED_NORMAL_MS = "last_unclosed_normal_ms";
+    private static final String KEY_CAR_BT_ADDRESS = "car_bt_address";
+    private static final String KEY_CAR_BT_NAME = "car_bt_name";
+    private static final String KEY_BT_IN_CAR = "bt_in_car";
+    private static final String KEY_BT_LEFT_CAR_AT_MS = "bt_left_car_at_ms";
 
     private static final String KEY_REFRESH_INTERVAL = "refresh_interval_min";
     private static final String KEY_REFRESH_INTERVAL_V2 = "refresh_interval_min_v2";
@@ -117,14 +124,28 @@ public final class GeelyPreferences {
     public static void saveStatusCache(Context context, GeelyFormatter.VehicleStatus status) {
         SharedPreferences sp = prefs(context);
         long now = status.fetchedAt > 0L ? status.fetchedAt : System.currentTimeMillis();
-        boolean unlockedActive = status.parkedOff && status.unlocked;
-        boolean unclosedActive = status.parkedOff && status.unclosed;
-        long nextUnlockedSince = GeelyFormatter.updateAlertSince(
-                unlockedActive, sp.getLong(KEY_UNLOCKED_SINCE_MS, 0L), now);
-        long nextUnclosedSince = GeelyFormatter.updateAlertSince(
-                unclosedActive, sp.getLong(KEY_UNCLOSED_SINCE_MS, 0L), now);
+        int prevOdo = sp.getInt(KEY_ODOMETER_KM, GeelyFormatter.UNKNOWN_INT);
+        long prevUnlockedSince = sp.getLong(KEY_UNLOCKED_SINCE_MS, 0L);
+        long prevUnclosedSince = sp.getLong(KEY_UNCLOSED_SINCE_MS, 0L);
+        if (status.odometerKm > 0 && prevOdo > 0 && status.odometerKm > prevOdo) {
+            // 里程增长说明车辆发生过移动，清空旧告警起点避免跨行程累计
+            prevUnlockedSince = 0L;
+            prevUnclosedSince = 0L;
+        }
+        boolean btBound = isCarBtBound(context);
+        boolean inCar = btBound && sp.getBoolean(KEY_BT_IN_CAR, false);
+        long leftCarAt = btBound ? sp.getLong(KEY_BT_LEFT_CAR_AT_MS, 0L) : 0L;
+        long lastUnlockedNormal = sp.getLong(KEY_LAST_UNLOCKED_NORMAL_MS, 0L);
+        long lastUnclosedNormal = sp.getLong(KEY_LAST_UNCLOSED_NORMAL_MS, 0L);
 
-        sp.edit()
+        boolean unlockedActive = !inCar && status.parkedOff && status.unlocked;
+        boolean unclosedActive = !inCar && status.parkedOff && status.unclosed;
+        long nextUnlockedSince = GeelyFormatter.resolveAlertSince(
+                unlockedActive, prevUnlockedSince, leftCarAt, lastUnlockedNormal, now);
+        long nextUnclosedSince = GeelyFormatter.resolveAlertSince(
+                unclosedActive, prevUnclosedSince, leftCarAt, lastUnclosedNormal, now);
+
+        SharedPreferences.Editor ed = sp.edit()
                 .putInt(KEY_RANGE_KM, status.rangeKm)
                 .putInt(KEY_BATTERY_PERCENT, status.batteryPercent)
                 .putInt(KEY_MINUTES_TO_FULL, status.minutesToFull)
@@ -135,8 +156,110 @@ public final class GeelyPreferences {
                 .putBoolean(KEY_LAST_UNCLOSED, status.unclosed)
                 .putLong(KEY_UNLOCKED_SINCE_MS, nextUnlockedSince)
                 .putLong(KEY_UNCLOSED_SINCE_MS, nextUnclosedSince)
-                .putString(KEY_LAST_ERROR, "")
+                .putString(KEY_SAFETY_SUMMARY, status.safetySummary == null ? "" : status.safetySummary)
+                .putString(KEY_LAST_ERROR, "");
+        if (!status.unlocked || !status.parkedOff) {
+            ed.putLong(KEY_LAST_UNLOCKED_NORMAL_MS, now);
+        }
+        if (!status.unclosed || !status.parkedOff) {
+            ed.putLong(KEY_LAST_UNCLOSED_NORMAL_MS, now);
+        }
+        ed.apply();
+    }
+
+    public static String getSafetySummary(Context context) {
+        return prefs(context).getString(KEY_SAFETY_SUMMARY, "");
+    }
+
+    public static long getUnlockedSinceMs(Context context) {
+        return prefs(context).getLong(KEY_UNLOCKED_SINCE_MS, 0L);
+    }
+
+    public static long getUnclosedSinceMs(Context context) {
+        return prefs(context).getLong(KEY_UNCLOSED_SINCE_MS, 0L);
+    }
+
+    public static boolean hasPendingAlertTimer(Context context) {
+        SharedPreferences sp = prefs(context);
+        return sp.getLong(KEY_UNLOCKED_SINCE_MS, 0L) > 0L
+                || sp.getLong(KEY_UNCLOSED_SINCE_MS, 0L) > 0L;
+    }
+
+    public static String getCarBtAddress(Context context) {
+        return prefs(context).getString(KEY_CAR_BT_ADDRESS, "");
+    }
+
+    public static String getCarBtName(Context context) {
+        return prefs(context).getString(KEY_CAR_BT_NAME, "");
+    }
+
+    public static boolean isCarBtBound(Context context) {
+        String addr = getCarBtAddress(context);
+        return addr != null && !addr.trim().isEmpty();
+    }
+
+    public static void saveCarBtDevice(Context context, String address, String name) {
+        prefs(context).edit()
+                .putString(KEY_CAR_BT_ADDRESS, address == null ? "" : address.trim())
+                .putString(KEY_CAR_BT_NAME, name == null ? "" : name.trim())
                 .apply();
+    }
+
+    public static void clearCarBtDevice(Context context) {
+        prefs(context).edit()
+                .remove(KEY_CAR_BT_ADDRESS)
+                .remove(KEY_CAR_BT_NAME)
+                .remove(KEY_BT_IN_CAR)
+                .remove(KEY_BT_LEFT_CAR_AT_MS)
+                .apply();
+    }
+
+    public static boolean isBtInCar(Context context) {
+        return prefs(context).getBoolean(KEY_BT_IN_CAR, false);
+    }
+
+    public static long getBtLeftCarAtMs(Context context) {
+        return prefs(context).getLong(KEY_BT_LEFT_CAR_AT_MS, 0L);
+    }
+
+    /**
+     * 检测到车载蓝牙连接（用户在车内），清空未锁车/未关窗计时与离车时间戳。
+     */
+    public static void onCarBtConnected(Context context) {
+        prefs(context).edit()
+                .putBoolean(KEY_BT_IN_CAR, true)
+                .putLong(KEY_BT_LEFT_CAR_AT_MS, 0L)
+                .putLong(KEY_UNLOCKED_SINCE_MS, 0L)
+                .putLong(KEY_UNCLOSED_SINCE_MS, 0L)
+                .apply();
+    }
+
+    /**
+     * 检测到车载蓝牙断开（用户已离车），记录离车时间戳供下次状态刷新借用。
+     */
+    public static void onCarBtDisconnected(Context context, long nowMillis) {
+        prefs(context).edit()
+                .putBoolean(KEY_BT_IN_CAR, false)
+                .putLong(KEY_BT_LEFT_CAR_AT_MS, nowMillis)
+                .apply();
+    }
+
+    /**
+     * 蓝牙 Profile 连接状态主动校准：仅在状态从在车内变为离线时补记离车时间，避免覆盖已有记录或凭空伪造时间。
+     */
+    public static void setBtInCarSynced(Context context, boolean inCar, long nowMillis) {
+        if (inCar) {
+            onCarBtConnected(context);
+            return;
+        }
+        SharedPreferences sp = prefs(context);
+        boolean wasInCar = sp.getBoolean(KEY_BT_IN_CAR, false);
+        long prevLeft = sp.getLong(KEY_BT_LEFT_CAR_AT_MS, 0L);
+        SharedPreferences.Editor ed = sp.edit().putBoolean(KEY_BT_IN_CAR, false);
+        if (wasInCar && prevLeft == 0L) {
+            ed.putLong(KEY_BT_LEFT_CAR_AT_MS, nowMillis);
+        }
+        ed.apply();
     }
 
     public static boolean isLastParkedOff(Context context) {
@@ -152,16 +275,25 @@ public final class GeelyPreferences {
     }
 
     public static boolean isUnlockedAlertActive(Context context, long nowMillis) {
+        if (isCarBtBound(context) && isBtInCar(context)) {
+            return false;
+        }
         long since = prefs(context).getLong(KEY_UNLOCKED_SINCE_MS, 0L);
         return GeelyFormatter.isAlertTriggered(since, nowMillis, GeelyFormatter.ALERT_DURATION_MS);
     }
 
     public static boolean isUnclosedAlertActive(Context context, long nowMillis) {
+        if (isCarBtBound(context) && isBtInCar(context)) {
+            return false;
+        }
         long since = prefs(context).getLong(KEY_UNCLOSED_SINCE_MS, 0L);
         return GeelyFormatter.isAlertTriggered(since, nowMillis, GeelyFormatter.ALERT_DURATION_MS);
     }
 
     public static String getAlertTag(Context context, long nowMillis) {
+        if (isCarBtBound(context) && isBtInCar(context)) {
+            return "";
+        }
         return GeelyFormatter.formatAlertTag(
                 isUnlockedAlertActive(context, nowMillis),
                 isUnclosedAlertActive(context, nowMillis));
@@ -194,6 +326,9 @@ public final class GeelyPreferences {
                 .remove(KEY_LAST_PARKED_OFF)
                 .remove(KEY_LAST_UNLOCKED)
                 .remove(KEY_LAST_UNCLOSED)
+                .remove(KEY_SAFETY_SUMMARY)
+                .remove(KEY_LAST_UNLOCKED_NORMAL_MS)
+                .remove(KEY_LAST_UNCLOSED_NORMAL_MS)
                 .remove(KEY_LAST_ERROR)
                 .apply();
     }

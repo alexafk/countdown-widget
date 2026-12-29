@@ -334,14 +334,18 @@ public final class GeelyApiClient {
 
         String engineStatus = basic != null ? basic.optString("engineStatus", "") : "";
         double speedKmh = readOptionalDouble(basic, "speed");
-        boolean parkedOff = GeelyFormatter.isEngineOffParked(engineStatus, speedKmh, "");
+        boolean parkedOff = GeelyFormatter.isStationaryParked(
+                engineStatus, "", speedKmh, "", minutesToFull > 0);
         String vcDrvLock = door != null ? door.optString("doorLockStatusDriver", "") : "";
         boolean unlocked = "1".equals(vcDrvLock.trim());
+        String safetySummary = "eng=" + dashIfEmpty(engineStatus)
+                + " spd=" + (Double.isNaN(speedKmh) ? "-" : String.format(Locale.US, "%.1f", speedKmh))
+                + " dl=" + dashIfEmpty(vcDrvLock);
 
         return new GeelyFormatter.VehicleStatus(
                 rangeKm, batteryPercent, minutesToFull, odometerKm,
                 interiorTemp, exteriorTemp, System.currentTimeMillis(),
-                parkedOff, unlocked, false
+                parkedOff, unlocked, false, safetySummary
         );
     }
 
@@ -438,6 +442,7 @@ public final class GeelyApiClient {
         double exteriorTemp = readOptionalDouble(climate, "exteriorTemp");
 
         String engineStatus = basic != null ? basic.optString("engineStatus", "") : "";
+        String usageMode = basic != null ? basic.optString("usageMode", "") : "";
         double speedKmh = readOptionalDouble(basic, "speed");
         if (Double.isNaN(speedKmh)) {
             speedKmh = readOptionalDouble(running, "speed");
@@ -460,11 +465,21 @@ public final class GeelyApiClient {
                 readOptionalInt(climate, "winPosPassengerRear")
         };
 
-        boolean parkedOff = GeelyFormatter.isEngineOffParked(engineStatus, speedKmh, parkBrake);
+        boolean parkedOff = GeelyFormatter.isStationaryParked(
+                engineStatus, usageMode, speedKmh, parkBrake, minutesToFull > 0);
         boolean unlocked = GeelyFormatter.isXchangerUnlocked(centralLock, driverLock);
         boolean unclosed = GeelyFormatter.isXchangerUnclosed(winStatuses, winPositions, trunkOpen, hoodOpen);
+        String speedText = Double.isNaN(speedKmh) ? "-" : String.format(Locale.US, "%.1f", speedKmh);
+        String safetySummary = "eng=" + dashIfEmpty(engineStatus)
+                + " um=" + dashIfEmpty(usageMode)
+                + " spd=" + speedText
+                + " pb=" + dashIfEmpty(parkBrake)
+                + " cl=" + dashIfEmpty(centralLock)
+                + " dl=" + dashIfEmpty(driverLock);
 
         Log.i(TAG, "safety eng=" + engineStatus
+                + " um=" + usageMode
+                + " spd=" + speedText
                 + " cl=" + centralLock
                 + " drvL=" + driverLock
                 + " win=[" + winStatuses[0] + "," + winStatuses[1] + "," + winStatuses[2] + "," + winStatuses[3] + "]"
@@ -479,7 +494,7 @@ public final class GeelyApiClient {
         return new GeelyFormatter.VehicleStatus(
                 rangeKm, batteryPercent, minutesToFull, odometerKm,
                 interiorTemp, exteriorTemp, System.currentTimeMillis(),
-                parkedOff, unlocked, unclosed
+                parkedOff, unlocked, unclosed, safetySummary
         );
     }
 
@@ -1000,5 +1015,13 @@ public final class GeelyApiClient {
             }
         }
         return "";
+    }
+
+    private static String dashIfEmpty(String value) {
+        if (value == null) {
+            return "-";
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? "-" : trimmed;
     }
 }

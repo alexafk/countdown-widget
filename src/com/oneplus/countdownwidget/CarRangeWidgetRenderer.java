@@ -68,8 +68,15 @@ public final class CarRangeWidgetRenderer {
 
         float scale = Math.max(0.6f, Math.min(1.6f, style.fontScalePercent / 100f));
         float minDim = Math.min(widthDp, heightDp);
+        String alertTag = GeelyPreferences.getAlertTag(context, System.currentTimeMillis());
         float rangeSp = clamp(minDim * 0.30f, 16f, 40f) * scale;
-        float unitSp = clamp(rangeSp * 0.36f, 8.5f, 15f);
+        if (!alertTag.isEmpty()) {
+            // 有红字提醒时微缩主数字，保证 1×1 格子里「数字 + KM + 未锁车」同排完整展示
+            rangeSp = Math.max(14f, rangeSp * 0.84f);
+        }
+        float unitSp = alertTag.isEmpty()
+                ? clamp(rangeSp * 0.36f, 8.5f, 15f)
+                : clamp(rangeSp * 0.36f, 8f, 14f);
         float subSp = clamp(minDim * 0.145f, 9f, 17f) * scale;
 
         int numColor = palette.valueColor;
@@ -86,7 +93,6 @@ public final class CarRangeWidgetRenderer {
 
         views.setInt(R.id.car_widget_content, "setGravity", WidgetRenderer.resolveGravity(style.textAlign));
 
-        String alertTag = GeelyPreferences.getAlertTag(context, System.currentTimeMillis());
         if (alertTag.isEmpty()) {
             views.setViewVisibility(R.id.car_widget_alert, View.GONE);
         } else {
@@ -94,7 +100,7 @@ public final class CarRangeWidgetRenderer {
             views.setTextViewText(R.id.car_widget_alert, alertTag);
             views.setTextColor(R.id.car_widget_alert, 0xFFFF5252);
             views.setTextViewTextSize(R.id.car_widget_alert, TypedValue.COMPLEX_UNIT_SP,
-                    clamp(unitSp * 0.92f, 8f, 13f));
+                    clamp(unitSp * 0.92f, 8f, 12.5f));
         }
 
         views.setTextViewText(R.id.car_widget_sub, GeelyFormatter.formatSubLine(batteryPercent, minutesToFull));

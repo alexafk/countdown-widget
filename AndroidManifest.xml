@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="44"
-    android:versionName="1.12.1">
+    android:versionCode="45"
+    android:versionName="1.13.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -48,6 +48,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 用于应用内从 GitHub Release 下载新版 APK 后调起系统安装器覆盖升级 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 仅用于读取已配对车载蓝牙连接状态，辅助判断是否离车防误报（不含定位与扫描权限） -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- 用于快捷打开系统闹钟列表 -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 

@@ -1,12 +1,17 @@
 package com.oneplus.countdownwidget;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.appwidget.AppWidgetManager;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.util.TypedValue;
@@ -32,6 +37,7 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -41,6 +47,8 @@ import java.util.Locale;
  * - 立即刷新、退出登录、刷新冷却间隔与小组件外观实时预览。
  */
 public class GeelyConfigActivity extends Activity {
+
+    private static final int REQ_BT_CONNECT = 2001;
 
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
 
@@ -66,6 +74,10 @@ public class GeelyConfigActivity extends Activity {
     private EditText editRefreshToken;
     private EditText editDeviceSn;
     private Button btnTokenLogin;
+
+    private TextView txtCarBtStatus;
+    private Button btnPickCarBt;
+    private Button btnClearCarBt;
 
     private RadioGroup radioInterval;
     private RadioGroup radioTheme;
@@ -117,8 +129,24 @@ public class GeelyConfigActivity extends Activity {
         bindViews();
         populateState();
         bindListeners();
+        refreshCarBtUi();
         refreshAccountUi();
         updatePreview();
+        if (GeelyPreferences.isCarBtBound(this)) {
+            CarBluetoothMonitor.syncCurrentConnectionAsync(this, new Runnable() {
+                @Override
+                public void run() {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            refreshCarBtUi();
+                            refreshAccountUi();
+                            updatePreview();
+                        }
+                    });
+                }
+            });
+        }
         // 后台预热最新极验 captchaId（失败自动回退默认值，不阻塞页面交互）
         new Thread(new Runnable() {
             @Override
@@ -161,6 +189,10 @@ public class GeelyConfigActivity extends Activity {
         editRefreshToken = findViewById(R.id.edit_geely_refresh_token);
         editDeviceSn = findViewById(R.id.edit_geely_device_sn);
         btnTokenLogin = findViewById(R.id.btn_geely_token_login);
+
+        txtCarBtStatus = findViewById(R.id.txt_car_bt_status);
+        btnPickCarBt = findViewById(R.id.btn_pick_car_bt);
+        btnClearCarBt = findViewById(R.id.btn_clear_car_bt);
 
         radioInterval = findViewById(R.id.radio_car_interval);
         radioTheme = findViewById(R.id.radio_car_theme);
@@ -294,6 +326,25 @@ public class GeelyConfigActivity extends Activity {
             }
         });
 
+        btnPickCarBt.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                requestBtPermissionAndPick();
+            }
+        });
+
+        btnClearCarBt.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeelyPreferences.clearCarBtDevice(GeelyConfigActivity.this);
+                CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+                refreshCarBtUi();
+                refreshAccountUi();
+                updatePreview();
+                Toast.makeText(GeelyConfigActivity.this, "已清除车载蓝牙绑定", Toast.LENGTH_SHORT).show();
+            }
+        });
+
         btnLogout.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -403,6 +454,102 @@ public class GeelyConfigActivity extends Activity {
         });
     }
 
+    private void refreshCarBtUi() {
+        boolean bound = GeelyPreferences.isCarBtBound(this);
+        if (!bound) {
+            txtCarBtStatus.setText("未绑定：绑定星愿车载蓝牙后，连着车机时不误报，断开超过 5 分钟再亮屏立刻提示。");
+            btnPickCarBt.setText("绑定车载蓝牙");
+            btnClearCarBt.setVisibility(View.GONE);
+            return;
+        }
+        String btName = GeelyPreferences.getCarBtName(this);
+        String btAddr = GeelyPreferences.getCarBtAddress(this);
+        String label = btName.isEmpty() ? btAddr : btName;
+        StringBuilder sb = new StringBuilder();
+        sb.append("已绑定：").append(label);
+        if (!CarBluetoothMonitor.hasConnectPermission(this)) {
+            sb.append("\n当前缺少蓝牙连接权限，请重新点击「更换蓝牙」授予权限。");
+        } else if (GeelyPreferences.isBtInCar(this)) {
+            sb.append("\n状态：在车内（已连接，暂不触发未锁车/未关窗告警）");
+        } else {
+            long leftAt = GeelyPreferences.getBtLeftCarAtMs(this);
+            sb.append("\n状态：已离车");
+            if (leftAt > 0L) {
+                sb.append("（断开于 ").append(timeFmt.format(new Date(leftAt))).append("）");
+            }
+        }
+        txtCarBtStatus.setText(sb.toString());
+        btnPickCarBt.setText("更换蓝牙");
+        btnClearCarBt.setVisibility(View.VISIBLE);
+    }
+
+    private void requestBtPermissionAndPick() {
+        if (Build.VERSION.SDK_INT >= 31 && !CarBluetoothMonitor.hasConnectPermission(this)) {
+            requestPermissions(new String[]{ Manifest.permission.BLUETOOTH_CONNECT }, REQ_BT_CONNECT);
+            return;
+        }
+        showCarBtPickerDialog();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_BT_CONNECT) {
+            if (grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                showCarBtPickerDialog();
+            } else {
+                Toast.makeText(this, "需要「附近设备/蓝牙连接」权限以识别车载蓝牙", Toast.LENGTH_LONG).show();
+                refreshCarBtUi();
+            }
+        }
+    }
+
+    private void showCarBtPickerDialog() {
+        final List<CarBluetoothMonitor.BtDeviceItem> devices = CarBluetoothMonitor.listBondedDevices(this);
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "未找到已配对的蓝牙设备，请先在系统蓝牙中连接车机", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String boundAddr = GeelyPreferences.getCarBtAddress(this);
+        String[] labels = new String[devices.size()];
+        int checkedIdx = -1;
+        for (int i = 0; i < devices.size(); i++) {
+            CarBluetoothMonitor.BtDeviceItem item = devices.get(i);
+            labels[i] = item.name;
+            if (!boundAddr.isEmpty() && boundAddr.equalsIgnoreCase(item.address)) {
+                checkedIdx = i;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择吉利星愿车载蓝牙")
+                .setSingleChoiceItems(labels, checkedIdx, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        CarBluetoothMonitor.BtDeviceItem picked = devices.get(which);
+                        GeelyPreferences.saveCarBtDevice(GeelyConfigActivity.this, picked.address, picked.name);
+                        ScreenRefreshMonitor.ensureRegistered(GeelyConfigActivity.this);
+                        CarBluetoothMonitor.syncCurrentConnectionAsync(GeelyConfigActivity.this, new Runnable() {
+                            @Override
+                            public void run() {
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        refreshCarBtUi();
+                                        refreshAccountUi();
+                                        updatePreview();
+                                    }
+                                });
+                            }
+                        });
+                        dialog.dismiss();
+                        Toast.makeText(GeelyConfigActivity.this, "已绑定：" + picked.name, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void refreshAccountUi() {
         boolean loggedIn = GeelyPreferences.isLoggedIn(this);
         cardLoggedIn.setVisibility(loggedIn ? View.VISIBLE : View.GONE);
@@ -414,6 +561,7 @@ public class GeelyConfigActivity extends Activity {
             int soc = GeelyPreferences.getBatteryPercent(this);
             int mins = GeelyPreferences.getMinutesToFull(this);
             long updated = GeelyPreferences.getUpdatedAt(this);
+            long now = System.currentTimeMillis();
             StringBuilder sb = new StringBuilder();
             sb.append("已绑定：").append(name).append("（").append(phone).append("）\n");
             sb.append("当前：").append(GeelyFormatter.formatRangeNumber(range)).append(" KM · ")
@@ -423,12 +571,33 @@ public class GeelyConfigActivity extends Activity {
             boolean unclosed = GeelyPreferences.isLastUnclosed(this);
             String lockText = unlocked ? "未落锁" : "已落锁";
             String winText = unclosed ? "未关全" : "已关闭";
-            sb.append("\n停放状态：").append(parked ? "熄火停放" : "未熄火/未知")
+            sb.append("\n停放状态：").append(parked ? "静止停放" : "行驶中/未知")
                     .append(" · 门锁").append(lockText)
                     .append(" · 窗盖").append(winText);
-            String activeAlert = GeelyPreferences.getAlertTag(this, System.currentTimeMillis());
+            if (GeelyPreferences.isCarBtBound(this)) {
+                sb.append("\n离车判定：").append(GeelyPreferences.isBtInCar(this) ? "在车内（已连车载蓝牙）" : "已离车");
+            }
+            String activeAlert = GeelyPreferences.getAlertTag(this, now);
             if (!activeAlert.isEmpty()) {
                 sb.append("（告警：").append(activeAlert).append("）");
+            } else if (!(GeelyPreferences.isCarBtBound(this) && GeelyPreferences.isBtInCar(this))) {
+                long pendingSince = 0L;
+                long unlockSince = GeelyPreferences.getUnlockedSinceMs(this);
+                long uncloseSince = GeelyPreferences.getUnclosedSinceMs(this);
+                if (unlockSince > 0L) {
+                    pendingSince = unlockSince;
+                }
+                if (uncloseSince > 0L && (pendingSince == 0L || uncloseSince < pendingSince)) {
+                    pendingSince = uncloseSince;
+                }
+                if (pendingSince > 0L && now >= pendingSince) {
+                    long minsElapsed = (now - pendingSince) / 60_000L;
+                    sb.append("（计时中：已持续 ").append(minsElapsed).append(" 分）");
+                }
+            }
+            String safetySummary = GeelyPreferences.getSafetySummary(this);
+            if (safetySummary != null && !safetySummary.isEmpty()) {
+                sb.append("\n状态字段：").append(safetySummary);
             }
             if (updated > 0L) {
                 sb.append("\n更新于：").append(timeFmt.format(new Date(updated)));

@@ -35,17 +35,26 @@ public final class GeelyFormatter {
         public final boolean parkedOff;
         public final boolean unlocked;
         public final boolean unclosed;
+        public final String safetySummary;
 
         public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
                              int odometerKm, double interiorTemp, double exteriorTemp,
                              long fetchedAt) {
             this(rangeKm, batteryPercent, minutesToFull, odometerKm,
-                    interiorTemp, exteriorTemp, fetchedAt, false, false, false);
+                    interiorTemp, exteriorTemp, fetchedAt, false, false, false, "");
         }
 
         public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
                              int odometerKm, double interiorTemp, double exteriorTemp,
                              long fetchedAt, boolean parkedOff, boolean unlocked, boolean unclosed) {
+            this(rangeKm, batteryPercent, minutesToFull, odometerKm,
+                    interiorTemp, exteriorTemp, fetchedAt, parkedOff, unlocked, unclosed, "");
+        }
+
+        public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
+                             int odometerKm, double interiorTemp, double exteriorTemp,
+                             long fetchedAt, boolean parkedOff, boolean unlocked, boolean unclosed,
+                             String safetySummary) {
             this.rangeKm = rangeKm;
             this.batteryPercent = batteryPercent;
             this.minutesToFull = minutesToFull;
@@ -56,6 +65,7 @@ public final class GeelyFormatter {
             this.parkedOff = parkedOff;
             this.unlocked = unlocked;
             this.unclosed = unclosed;
+            this.safetySummary = safetySummary == null ? "" : safetySummary;
         }
 
         public boolean hasRange() {
@@ -86,6 +96,59 @@ public final class GeelyFormatter {
             return "1".equals(pb) || "3".equals(pb);
         }
         return false;
+    }
+
+    /**
+     * 判断车辆是否处于静止停放状态（兼容纯电车型未锁车时保持便利电/上电的场景）。
+     */
+    public static boolean isStationaryParked(
+            String engineStatus, String usageMode, double speedKmh, String parkBrakeStatus, boolean charging) {
+        if (!Double.isNaN(speedKmh) && speedKmh > 1.0) {
+            return false;
+        }
+        String um = usageMode == null ? "" : usageMode.trim().toLowerCase(Locale.US);
+        if ("13".equals(um) || "driving".equals(um) || "drive".equals(um)) {
+            return false;
+        }
+        if (charging) {
+            return true;
+        }
+        String eng = engineStatus == null ? "" : engineStatus.trim().toLowerCase(Locale.US);
+        if ("engine_off".equals(eng) || "off".equals(eng) || "0".equals(eng)
+                || "stopped".equals(eng) || "stop".equals(eng) || "false".equals(eng)) {
+            return true;
+        }
+        if ("0".equals(um) || "1".equals(um) || "2".equals(um)
+                || "abandoned".equals(um) || "inactive".equals(um)
+                || "convenience".equals(um) || "parked".equals(um)) {
+            return true;
+        }
+        String pb = parkBrakeStatus == null ? "" : parkBrakeStatus.trim().toLowerCase(Locale.US);
+        if ("1".equals(pb) || "3".equals(pb) || "engaged".equals(pb) || "applied".equals(pb)) {
+            return true;
+        }
+        if (!Double.isNaN(speedKmh) && speedKmh <= 0.5) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 计算告警持续起始时间戳（支持借用可靠的车载蓝牙离车时间，避免熄屏离车后重新从 0 计时）。
+     */
+    public static long resolveAlertSince(
+            boolean active, long prevSinceMs, long leftCarAtMs, long lastNormalAtMs, long nowMillis) {
+        if (!active) {
+            return 0L;
+        }
+        if (prevSinceMs > 0L) {
+            return prevSinceMs;
+        }
+        if (leftCarAtMs > 0L && leftCarAtMs <= nowMillis && leftCarAtMs > lastNormalAtMs
+                && (nowMillis - leftCarAtMs) <= 24L * 3600_000L) {
+            return leftCarAtMs;
+        }
+        return nowMillis;
     }
 
     /**

@@ -2,6 +2,7 @@ package com.oneplus.countdownwidget;
 
 import android.app.AlarmManager;
 import android.app.KeyguardManager;
+import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -94,6 +95,9 @@ public final class ScreenRefreshMonitor {
             } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 lastDisplayOn = false;
                 onScreenSleep(context, "SCREEN_OFF");
+            } else if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)
+                    || BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)) {
+                CarBluetoothMonitor.onAclChanged(context, intent);
             }
         }
     };
@@ -124,6 +128,9 @@ public final class ScreenRefreshMonitor {
                 WeatherWidgetRenderer.refreshAllIfStale(context, false);
             }
             if (hasActiveCarWidgets(context)) {
+                if (GeelyPreferences.hasPendingAlertTimer(context)) {
+                    CarRangeWidgetRenderer.renderAllFromCache(context);
+                }
                 CarRangeWidgetRenderer.refreshAllIfStale(context, false, "TIME_TICK", 15);
             }
         }
@@ -178,6 +185,9 @@ public final class ScreenRefreshMonitor {
             WeatherWidgetRenderer.refreshAllIfStale(appCtx, false);
         }
         if (hasActiveCarWidgets(appCtx)) {
+            if (GeelyPreferences.hasPendingAlertTimer(appCtx)) {
+                CarRangeWidgetRenderer.renderAllFromCache(appCtx);
+            }
             CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false, source, 1);
         }
     }
@@ -276,6 +286,9 @@ public final class ScreenRefreshMonitor {
                     WeatherWidgetRenderer.refreshAllIfStale(appCtx, false);
                 }
                 if (hasActiveCarWidgets(appCtx)) {
+                    if (GeelyPreferences.hasPendingAlertTimer(appCtx)) {
+                        CarRangeWidgetRenderer.renderAllFromCache(appCtx);
+                    }
                     CarRangeWidgetRenderer.refreshAllIfStale(appCtx, false, "TIME_TICK", 15);
                 }
                 scheduleInProcessMinuteTick(appCtx);
@@ -323,8 +336,13 @@ public final class ScreenRefreshMonitor {
             filter.addAction(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_USER_PRESENT);
             filter.addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED);
+            filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+            filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
             registerCompat(appCtx, SCREEN_RECEIVER, filter);
             screenReceiverRegistered = true;
+        }
+        if (hasActiveCarWidgets(appCtx) && GeelyPreferences.isCarBtBound(appCtx)) {
+            CarBluetoothMonitor.syncCurrentConnectionAsync(appCtx, null);
         }
         if (!displayListenerRegistered) {
             DisplayManager dm = (DisplayManager) appCtx.getSystemService(Context.DISPLAY_SERVICE);
