@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
@@ -16,6 +17,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -55,6 +60,8 @@ public class MainActivity extends Activity {
 
     private View cardCarSummary;
     private TextView txtCarCardTitle;
+    private TextView txtCarCardSoc;
+    private LinearLayout layoutCarStatusBadges;
     private TextView txtCarCardSub;
     private TextView txtCarCardAlert;
     private TextView txtCarCardRange;
@@ -134,6 +141,8 @@ public class MainActivity extends Activity {
 
         cardCarSummary = findViewById(R.id.card_car_summary);
         txtCarCardTitle = findViewById(R.id.txt_car_card_title);
+        txtCarCardSoc = findViewById(R.id.txt_car_card_soc);
+        layoutCarStatusBadges = findViewById(R.id.layout_car_status_badges);
         txtCarCardSub = findViewById(R.id.txt_car_card_sub);
         txtCarCardAlert = findViewById(R.id.txt_car_card_alert);
         txtCarCardRange = findViewById(R.id.txt_car_card_range);
@@ -378,7 +387,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.16.0";
+        return "1.16.1";
     }
 
     private void triggerRefreshAll() {
@@ -441,9 +450,12 @@ public class MainActivity extends Activity {
         boolean loggedIn = GeelyPreferences.isLoggedIn(this);
         if (!loggedIn) {
             txtCarCardTitle.setText("吉利星愿");
+            txtCarCardSoc.setVisibility(View.GONE);
+            layoutCarStatusBadges.setVisibility(View.GONE);
             txtCarCardSub.setText("点击绑定车辆副号，只读查询续航与锁车状态");
             txtCarCardAlert.setVisibility(View.GONE);
             txtCarCardRange.setText("-- KM");
+            txtCarCardRange.setTextColor(getColor(R.color.text_primary));
             btnCarQuickRefresh.setVisibility(View.GONE);
             return;
         }
@@ -455,42 +467,138 @@ public class MainActivity extends Activity {
         boolean unlocked = GeelyPreferences.isLastUnlocked(this);
         boolean unclosed = GeelyPreferences.isLastUnclosed(this);
         long updated = GeelyPreferences.getUpdatedAt(this);
+        long now = System.currentTimeMillis();
+        float density = getResources().getDisplayMetrics().density;
 
         txtCarCardTitle.setText(name);
         txtCarCardRange.setText(GeelyFormatter.formatRangeNumber(range) + " KM");
         btnCarQuickRefresh.setVisibility(View.VISIBLE);
 
-        StringBuilder sub = new StringBuilder();
-        sub.append(GeelyFormatter.formatSubLine(soc, mins));
-        sub.append(" · ").append(parked ? "静止停放" : "行驶中/未知");
-        sub.append(" · ").append(unlocked ? "未落锁" : "已落锁");
+        // 电量百分比分色阶胶囊：0-20% 红标 / 21-40% 橙标 / 41-100% 绿标
+        int socColor = GeelyFormatter.getBatteryColor(soc);
+        txtCarCardSoc.setVisibility(View.VISIBLE);
+        txtCarCardSoc.setText(GeelyFormatter.formatSubLine(soc, mins));
+        txtCarCardSoc.setTextColor(socColor);
+        txtCarCardSoc.setBackground(makeStatusPillBg(socColor, density, soc >= 0 && soc <= 20));
+        txtCarCardRange.setTextColor((soc >= 0 && soc <= 20)
+                ? GeelyFormatter.COLOR_BATTERY_LOW
+                : getColor(R.color.text_primary));
+
+        // 异常状态置前并用醒目红标胶囊展示
+        layoutCarStatusBadges.removeAllViews();
+        layoutCarStatusBadges.setVisibility(View.VISIBLE);
+        java.util.ArrayList<View> pills = new java.util.ArrayList<>();
+        if (unlocked) {
+            pills.add(makeStatusPill("门锁未落锁", GeelyFormatter.COLOR_ALERT_RED, true, density));
+        }
         if (unclosed) {
-            sub.append(" · 窗盖未关");
+            pills.add(makeStatusPill("窗盖未关闭", GeelyFormatter.COLOR_ALERT_RED, true, density));
+        }
+        if (!unlocked) {
+            pills.add(makeStatusPill("已落锁", GeelyFormatter.COLOR_STATUS_OK, false, density));
+        }
+        if (!unclosed) {
+            pills.add(makeStatusPill("窗盖已关", GeelyFormatter.COLOR_STATUS_OK, false, density));
+        }
+        pills.add(makeStatusPill(parked ? "静止停放" : "行驶中/未知",
+                getColor(R.color.text_secondary), false, density));
+        if (GeelyPreferences.isCarBtBound(this)) {
+            boolean inCar = GeelyPreferences.isBtInCar(this);
+            pills.add(makeStatusPill(inCar ? "在车内" : "已离车",
+                    inCar ? getColor(R.color.accent_blue) : getColor(R.color.text_secondary),
+                    false, density));
+        }
+        // 每行最多 3 个胶囊，避免窄屏溢出
+        LinearLayout currentRow = null;
+        for (int i = 0; i < pills.size(); i++) {
+            if (i % 3 == 0) {
+                currentRow = new LinearLayout(this);
+                currentRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (i > 0) {
+                    rLp.topMargin = Math.round(6 * density);
+                }
+                currentRow.setLayoutParams(rLp);
+                layoutCarStatusBadges.addView(currentRow);
+            }
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i % 3 != 0) {
+                pLp.leftMargin = Math.round(6 * density);
+            }
+            View pill = pills.get(i);
+            pill.setLayoutParams(pLp);
+            currentRow.addView(pill);
+        }
+
+        // 底部更新信息与待触发计时
+        StringBuilder sub = new StringBuilder();
+        if (updated > 0L) {
+            sub.append("更新于 ").append(timeFmt.format(new Date(updated)));
+        } else {
+            sub.append("等待首次刷新");
         }
         if (GeelyPreferences.isCarBtBound(this)) {
-            sub.append("\n").append(GeelyPreferences.isBtInCar(this) ? "车载蓝牙已连（在车内）" : "车载蓝牙未连（已离车）");
-            if (updated > 0L) {
-                sub.append(" · ").append(timeFmt.format(new Date(updated)));
+            sub.append(" · ").append(GeelyPreferences.isBtInCar(this) ? "已连车载蓝牙" : "车载蓝牙未连");
+        }
+        String alertTag = GeelyPreferences.getAlertTag(this, now);
+        if (alertTag.isEmpty() && !(GeelyPreferences.isCarBtBound(this) && GeelyPreferences.isBtInCar(this))) {
+            long pendingSince = 0L;
+            long unlockSince = GeelyPreferences.getUnlockedSinceMs(this);
+            long uncloseSince = GeelyPreferences.getUnclosedSinceMs(this);
+            if (unlockSince > 0L) {
+                pendingSince = unlockSince;
             }
-        } else if (updated > 0L) {
-            sub.append(" · ").append(timeFmt.format(new Date(updated)));
+            if (uncloseSince > 0L && (pendingSince == 0L || uncloseSince < pendingSince)) {
+                pendingSince = uncloseSince;
+            }
+            if (pendingSince > 0L && now >= pendingSince) {
+                long minsElapsed = (now - pendingSince) / 60_000L;
+                sub.append(" · 异常持续 ").append(minsElapsed).append(" 分");
+            }
         }
         txtCarCardSub.setText(sub.toString());
 
-        long now = System.currentTimeMillis();
-        String alertTag = GeelyPreferences.getAlertTag(this, now);
         String err = GeelyPreferences.getLastError(this);
         if (!alertTag.isEmpty()) {
             txtCarCardAlert.setVisibility(View.VISIBLE);
-            txtCarCardAlert.setTextColor(0xFFFF3B30);
-            txtCarCardAlert.setText("提醒：" + alertTag);
+            txtCarCardAlert.setTextColor(GeelyFormatter.COLOR_ALERT_RED);
+            txtCarCardAlert.setText("桌面告警中：" + alertTag);
         } else if (err != null && !err.isEmpty()) {
             txtCarCardAlert.setVisibility(View.VISIBLE);
-            txtCarCardAlert.setTextColor(0xFFF59E0B);
+            txtCarCardAlert.setTextColor(GeelyFormatter.COLOR_ALERT_RED);
             txtCarCardAlert.setText("最近异常：" + err);
         } else {
             txtCarCardAlert.setVisibility(View.GONE);
         }
+    }
+
+    private GradientDrawable makeStatusPillBg(int color, float density, boolean emphasized) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(6 * density);
+        int alphaBg = emphasized ? 0x24000000 : 0x1A000000;
+        gd.setColor((color & 0x00FFFFFF) | alphaBg);
+        if (emphasized) {
+            gd.setStroke(Math.round(1 * density), (color & 0x00FFFFFF) | 0x80000000);
+        }
+        return gd;
+    }
+
+    private TextView makeStatusPill(String text, int color, boolean emphasized, float density) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(11f);
+        tv.setTextColor(color);
+        if (emphasized) {
+            tv.setTypeface(null, Typeface.BOLD);
+        }
+        tv.setPadding(Math.round(8 * density), Math.round(3 * density),
+                Math.round(8 * density), Math.round(3 * density));
+        tv.setBackground(makeStatusPillBg(color, density, emphasized));
+        return tv;
     }
 
     private void refreshSettingsSummary() {
@@ -660,19 +768,46 @@ public class MainActivity extends Activity {
         int carSoc = GeelyPreferences.getBatteryPercent(this);
         int carMins = GeelyPreferences.getMinutesToFull(this);
         int carInterval = GeelyPreferences.getRefreshIntervalMinutes(this);
+        boolean carUnlocked = GeelyPreferences.isLastUnlocked(this);
+        boolean carUnclosed = GeelyPreferences.isLastUnclosed(this);
         for (final int widgetId : carIds) {
             WidgetConfig carStyle = GeelyPreferences.loadWidgetStyle(this, widgetId);
-            String subtitle = geelyLoggedIn
-                    ? (GeelyFormatter.formatSubLine(carSoc, carMins) + " · 冷却" + carInterval + "分")
-                    : "未登录 · 点击绑定车辆";
+            CharSequence subtitle;
+            if (geelyLoggedIn) {
+                SpannableStringBuilder ssb = new SpannableStringBuilder();
+                String socText = GeelyFormatter.formatSubLine(carSoc, carMins);
+                appendColoredText(ssb, socText, GeelyFormatter.getBatteryColor(carSoc), true);
+                ssb.append(" · 冷却").append(Integer.toString(carInterval)).append("分");
+                if (carUnlocked) {
+                    ssb.append(" · ");
+                    appendColoredText(ssb, "未落锁", GeelyFormatter.COLOR_ALERT_RED, true);
+                }
+                if (carUnclosed) {
+                    ssb.append(" · ");
+                    appendColoredText(ssb, "窗盖未关", GeelyFormatter.COLOR_ALERT_RED, true);
+                }
+                subtitle = ssb;
+            } else {
+                subtitle = "未登录 · 点击绑定车辆";
+            }
             String rightValue = GeelyFormatter.formatRangeNumber(carRange) + " KM";
             addWidgetRow(density, carStyle, "续航", 0xFF10B981, carName,
                     subtitle, rightValue, GeelyConfigActivity.class, widgetId);
         }
     }
 
+    private static void appendColoredText(SpannableStringBuilder ssb, String text, int color, boolean bold) {
+        int start = ssb.length();
+        ssb.append(text);
+        int end = ssb.length();
+        ssb.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (bold) {
+            ssb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
     private void addWidgetRow(float density, WidgetConfig cfg, String typeTag, int tagColor,
-                              String title, String subtitle, String rightValue,
+                              String title, CharSequence subtitle, String rightValue,
                               final Class<?> targetActivity, final int widgetId) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);

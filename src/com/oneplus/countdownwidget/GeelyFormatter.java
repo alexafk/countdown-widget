@@ -21,6 +21,29 @@ public final class GeelyFormatter {
     public static final double UNKNOWN_TEMP = Double.NaN;
     public static final long ALERT_DURATION_MS = 5L * 60_000L;
 
+    public static final int COLOR_BATTERY_LOW = 0xFFEF4444;
+    public static final int COLOR_BATTERY_MID = 0xFFF59E0B;
+    public static final int COLOR_BATTERY_HIGH = 0xFF10B981;
+    public static final int COLOR_BATTERY_UNKNOWN = 0xFF64748B;
+    public static final int COLOR_ALERT_RED = 0xFFEF4444;
+    public static final int COLOR_STATUS_OK = 0xFF10B981;
+
+    /**
+     * 根据电量百分比返回语义化颜色：0-20% 红标，21-40% 橙标，41-100% 绿标，未知灰标。
+     */
+    public static int getBatteryColor(int batteryPercent) {
+        if (batteryPercent < 0) {
+            return COLOR_BATTERY_UNKNOWN;
+        }
+        if (batteryPercent <= 20) {
+            return COLOR_BATTERY_LOW;
+        }
+        if (batteryPercent <= 40) {
+            return COLOR_BATTERY_MID;
+        }
+        return COLOR_BATTERY_HIGH;
+    }
+
     /**
      * 车辆状态数据快照。
      */

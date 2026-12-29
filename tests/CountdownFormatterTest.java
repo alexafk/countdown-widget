@@ -437,6 +437,16 @@ public class CountdownFormatterTest {
         assertEq(0L, GeelyFormatter.resolveAlertSince(false, borrowed, left10mAgo, 0L, tBase), "in car or normal resets to 0");
         assertEq(borrowed, GeelyFormatter.resolveAlertSince(true, borrowed, tBase - 1_000L, 0L, tBase), "keep existing alert start");
 
+        // 电量百分比语义色阶边界测试
+        assertEq(GeelyFormatter.COLOR_BATTERY_UNKNOWN, GeelyFormatter.getBatteryColor(-1), "battery unknown gray");
+        assertEq(GeelyFormatter.COLOR_BATTERY_LOW, GeelyFormatter.getBatteryColor(0), "battery 0 red");
+        assertEq(GeelyFormatter.COLOR_BATTERY_LOW, GeelyFormatter.getBatteryColor(20), "battery 20 red");
+        assertEq(GeelyFormatter.COLOR_BATTERY_MID, GeelyFormatter.getBatteryColor(21), "battery 21 orange");
+        assertEq(GeelyFormatter.COLOR_BATTERY_MID, GeelyFormatter.getBatteryColor(40), "battery 40 orange");
+        assertEq(GeelyFormatter.COLOR_BATTERY_HIGH, GeelyFormatter.getBatteryColor(41), "battery 41 green");
+        assertEq(GeelyFormatter.COLOR_BATTERY_HIGH, GeelyFormatter.getBatteryColor(82), "battery 82 green");
+        assertEq(GeelyFormatter.COLOR_BATTERY_HIGH, GeelyFormatter.getBatteryColor(100), "battery 100 green");
+
         // 九宫格对齐方式边界钳制测试
         com.oneplus.countdownwidget.WidgetConfig alignClamped =
                 new com.oneplus.countdownwidget.WidgetConfig(99, "t", "2027-01-01", 0, 50, 0, true, 100, 0, 99);

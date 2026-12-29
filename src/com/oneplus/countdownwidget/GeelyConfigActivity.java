@@ -10,10 +10,15 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CountDownTimer;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -565,24 +570,38 @@ public class GeelyConfigActivity extends Activity {
             int mins = GeelyPreferences.getMinutesToFull(this);
             long updated = GeelyPreferences.getUpdatedAt(this);
             long now = System.currentTimeMillis();
-            StringBuilder sb = new StringBuilder();
+            SpannableStringBuilder sb = new SpannableStringBuilder();
             sb.append("已绑定：").append(name).append("（").append(phone).append("）\n");
-            sb.append("当前：").append(GeelyFormatter.formatRangeNumber(range)).append(" KM · ")
-                    .append(GeelyFormatter.formatSubLine(soc, mins));
+            sb.append("当前：");
+            int rangeColor = (soc >= 0 && soc <= 20)
+                    ? GeelyFormatter.COLOR_BATTERY_LOW
+                    : getColor(R.color.text_primary);
+            appendColored(sb, GeelyFormatter.formatRangeNumber(range) + " KM", rangeColor, true);
+            sb.append(" · ");
+            appendColored(sb, GeelyFormatter.formatSubLine(soc, mins), GeelyFormatter.getBatteryColor(soc), true);
+
             boolean parked = GeelyPreferences.isLastParkedOff(this);
             boolean unlocked = GeelyPreferences.isLastUnlocked(this);
             boolean unclosed = GeelyPreferences.isLastUnclosed(this);
-            String lockText = unlocked ? "未落锁" : "已落锁";
-            String winText = unclosed ? "未关全" : "已关闭";
-            sb.append("\n停放状态：").append(parked ? "静止停放" : "行驶中/未知")
-                    .append(" · 门锁").append(lockText)
-                    .append(" · 窗盖").append(winText);
+            sb.append("\n停放状态：").append(parked ? "静止停放" : "行驶中/未知").append(" · ");
+            if (unlocked) {
+                appendColored(sb, "门锁未落锁", GeelyFormatter.COLOR_ALERT_RED, true);
+            } else {
+                appendColored(sb, "门锁已落锁", GeelyFormatter.COLOR_STATUS_OK, false);
+            }
+            sb.append(" · ");
+            if (unclosed) {
+                appendColored(sb, "窗盖未关闭", GeelyFormatter.COLOR_ALERT_RED, true);
+            } else {
+                appendColored(sb, "窗盖已关闭", GeelyFormatter.COLOR_STATUS_OK, false);
+            }
             if (GeelyPreferences.isCarBtBound(this)) {
                 sb.append("\n离车判定：").append(GeelyPreferences.isBtInCar(this) ? "在车内（已连车载蓝牙）" : "已离车");
             }
             String activeAlert = GeelyPreferences.getAlertTag(this, now);
             if (!activeAlert.isEmpty()) {
-                sb.append("（告警：").append(activeAlert).append("）");
+                sb.append(" ");
+                appendColored(sb, "（告警：" + activeAlert + "）", GeelyFormatter.COLOR_ALERT_RED, true);
             } else if (!(GeelyPreferences.isCarBtBound(this) && GeelyPreferences.isBtInCar(this))) {
                 long pendingSince = 0L;
                 long unlockSince = GeelyPreferences.getUnlockedSinceMs(this);
@@ -595,7 +614,8 @@ public class GeelyConfigActivity extends Activity {
                 }
                 if (pendingSince > 0L && now >= pendingSince) {
                     long minsElapsed = (now - pendingSince) / 60_000L;
-                    sb.append("（计时中：已持续 ").append(minsElapsed).append(" 分）");
+                    sb.append(" ");
+                    appendColored(sb, "（计时中：已持续 " + minsElapsed + " 分）", 0xFFF59E0B, false);
                 }
             }
             String safetySummary = GeelyPreferences.getSafetySummary(this);
@@ -605,15 +625,26 @@ public class GeelyConfigActivity extends Activity {
             if (updated > 0L) {
                 sb.append("\n更新于：").append(timeFmt.format(new Date(updated)));
             }
-            txtAccountSummary.setText(sb.toString());
+            txtAccountSummary.setText(sb);
 
             String err = GeelyPreferences.getLastError(this);
             if (err != null && !err.isEmpty()) {
                 txtAccountError.setVisibility(View.VISIBLE);
+                txtAccountError.setTextColor(GeelyFormatter.COLOR_ALERT_RED);
                 txtAccountError.setText("最近异常：" + err);
             } else {
                 txtAccountError.setVisibility(View.GONE);
             }
+        }
+    }
+
+    private static void appendColored(SpannableStringBuilder sb, String text, int color, boolean bold) {
+        int start = sb.length();
+        sb.append(text);
+        int end = sb.length();
+        sb.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (bold) {
+            sb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 
