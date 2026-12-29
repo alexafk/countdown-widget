@@ -41,21 +41,49 @@ public class MainActivity extends Activity {
     public static final String EXTRA_OPEN_TAB = "extra_open_tab";
     public static final int TAB_WIDGETS = 0;
     public static final int TAB_SHARED = 1;
+    public static final int TAB_SETTINGS = 2;
 
     private TextView tabWidgets;
     private TextView tabShared;
+    private TextView tabSettings;
     private View sectionWidgets;
     private View sectionShared;
+    private View sectionSettings;
 
+    private TextView txtVersionBadge;
+    private TextView txtAboutVersion;
+
+    private View cardCarSummary;
+    private TextView txtCarCardTitle;
+    private TextView txtCarCardSub;
+    private TextView txtCarCardAlert;
+    private TextView txtCarCardRange;
+    private TextView btnCarQuickRefresh;
+
+    private TextView txtWidgetSectionTitle;
+    private TextView btnQuickRefreshAll;
     private LinearLayout listContainer;
     private TextView emptyHint;
 
+    private View cardStatusBanner;
+    private TextView txtStatusBanner;
+
+    private TextView txtSettingGeelySub;
+    private TextView txtSettingNotifyhubSub;
+
     private View cardRefreshStatus;
-    private TextView txtRefreshStatus;
+    private TextView txtStateWakeBind;
+    private TextView txtStateFgs;
+    private TextView txtStateListeners;
+    private TextView txtStateBattery;
+    private TextView btnToggleRefreshLog;
     private TextView txtRefreshLog;
     private Button btnWakeBind;
     private Button btnFixRefresh;
     private Button btnBatterySettings;
+
+    private TextView btnToggleGuide;
+    private TextView txtGuideContent;
 
     private LinearLayout sharedListContainer;
     private TextView sharedEmptyHint;
@@ -64,6 +92,8 @@ public class MainActivity extends Activity {
     private View btnClearShared;
 
     private int currentTab = TAB_WIDGETS;
+    private boolean refreshLogExpanded = false;
+    private boolean guideExpanded = false;
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
     private final NotifyHubForwardManager.UpdateListener forwardUpdateListener =
             new NotifyHubForwardManager.UpdateListener() {
@@ -91,31 +121,87 @@ public class MainActivity extends Activity {
 
         tabWidgets = findViewById(R.id.tab_widgets);
         tabShared = findViewById(R.id.tab_shared);
+        tabSettings = findViewById(R.id.tab_settings);
         sectionWidgets = findViewById(R.id.section_widgets);
         sectionShared = findViewById(R.id.section_shared);
+        sectionSettings = findViewById(R.id.section_settings);
 
+        txtVersionBadge = findViewById(R.id.txt_version_badge);
+        txtAboutVersion = findViewById(R.id.txt_about_version);
+        String ver = getAppVersionName();
+        txtVersionBadge.setText("v" + ver);
+        txtAboutVersion.setText("v" + ver + " ›");
+
+        cardCarSummary = findViewById(R.id.card_car_summary);
+        txtCarCardTitle = findViewById(R.id.txt_car_card_title);
+        txtCarCardSub = findViewById(R.id.txt_car_card_sub);
+        txtCarCardAlert = findViewById(R.id.txt_car_card_alert);
+        txtCarCardRange = findViewById(R.id.txt_car_card_range);
+        btnCarQuickRefresh = findViewById(R.id.btn_car_quick_refresh);
+
+        txtWidgetSectionTitle = findViewById(R.id.txt_widget_section_title);
+        btnQuickRefreshAll = findViewById(R.id.btn_quick_refresh_all);
         listContainer = findViewById(R.id.widget_list_container);
         emptyHint = findViewById(R.id.txt_empty_hint);
 
+        cardStatusBanner = findViewById(R.id.card_status_banner);
+        txtStatusBanner = findViewById(R.id.txt_status_banner);
+
+        txtSettingGeelySub = findViewById(R.id.txt_setting_geely_sub);
+        txtSettingNotifyhubSub = findViewById(R.id.txt_setting_notifyhub_sub);
+
         cardRefreshStatus = findViewById(R.id.card_refresh_status);
-        txtRefreshStatus = findViewById(R.id.txt_refresh_status);
+        txtStateWakeBind = findViewById(R.id.txt_state_wake_bind);
+        txtStateFgs = findViewById(R.id.txt_state_fgs);
+        txtStateListeners = findViewById(R.id.txt_state_listeners);
+        txtStateBattery = findViewById(R.id.txt_state_battery);
+        btnToggleRefreshLog = findViewById(R.id.btn_toggle_refresh_log);
         txtRefreshLog = findViewById(R.id.txt_refresh_log);
         btnWakeBind = findViewById(R.id.btn_wake_bind);
         btnFixRefresh = findViewById(R.id.btn_fix_refresh);
         btnBatterySettings = findViewById(R.id.btn_battery_settings);
 
-        findViewById(R.id.btn_geely_settings).setOnClickListener(new View.OnClickListener() {
+        btnToggleGuide = findViewById(R.id.btn_toggle_guide);
+        txtGuideContent = findViewById(R.id.txt_guide_content);
+
+        View.OnClickListener openGeelyListener = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, GeelyConfigActivity.class));
             }
+        };
+        cardCarSummary.setOnClickListener(openGeelyListener);
+        findViewById(R.id.row_geely_settings).setOnClickListener(openGeelyListener);
+
+        btnCarQuickRefresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                quickRefreshCar();
+            }
         });
-        findViewById(R.id.btn_check_update).setOnClickListener(new View.OnClickListener() {
+
+        btnQuickRefreshAll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                triggerRefreshAll();
+            }
+        });
+
+        cardStatusBanner.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchTab(TAB_SETTINGS);
+            }
+        });
+
+        View.OnClickListener checkUpdateListener = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 AppUpdater.checkManual(MainActivity.this);
             }
-        });
+        };
+        txtVersionBadge.setOnClickListener(checkUpdateListener);
+        findViewById(R.id.btn_check_update).setOnClickListener(checkUpdateListener);
         AppUpdater.checkAuto(this);
 
         btnWakeBind.setOnClickListener(new View.OnClickListener() {
@@ -132,24 +218,27 @@ public class MainActivity extends Activity {
         btnFixRefresh.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                AlarmMonitorService.syncState(MainActivity.this);
-                ScreenRefreshMonitor.ensureRegistered(MainActivity.this);
-                if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(MainActivity.this).length > 0) {
-                    AlarmWidgetRenderer.updateAllWidgets(MainActivity.this, false, "MANUAL");
-                }
-                if (CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(MainActivity.this).length > 0) {
-                    CarRangeWidgetRenderer.refreshAllIfStale(MainActivity.this, true, "MANUAL", 1);
-                }
-                Toast.makeText(MainActivity.this, "已触发亮屏服务与小组件刷新", Toast.LENGTH_SHORT).show();
-                refreshRefreshStatusCard();
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!isFinishing()) {
-                            refreshRefreshStatusCard();
-                        }
-                    }
-                }, 300L);
+                triggerRefreshAll();
+            }
+        });
+
+        btnToggleRefreshLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshLogExpanded = !refreshLogExpanded;
+                txtRefreshLog.setVisibility(refreshLogExpanded ? View.VISIBLE : View.GONE);
+                btnToggleRefreshLog.setText(refreshLogExpanded ? "收起最近刷新日志 ▴" : "查看最近刷新日志 ▾");
+            }
+        });
+
+        btnToggleGuide.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                guideExpanded = !guideExpanded;
+                txtGuideContent.setVisibility(guideExpanded ? View.VISIBLE : View.GONE);
+                btnToggleGuide.setText(guideExpanded
+                        ? "如何添加到 Nova Launcher 桌面 ▴"
+                        : "如何添加到 Nova Launcher 桌面 ▾");
             }
         });
         btnBatterySettings.setOnClickListener(new View.OnClickListener() {
@@ -194,6 +283,12 @@ public class MainActivity extends Activity {
                 switchTab(TAB_SHARED);
             }
         });
+        tabSettings.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchTab(TAB_SETTINGS);
+            }
+        });
         btnClearShared.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -209,12 +304,14 @@ public class MainActivity extends Activity {
                 importFromClipboard();
             }
         });
-        findViewById(R.id.btn_notifyhub_settings).setOnClickListener(new View.OnClickListener() {
+        View.OnClickListener openNotifyHubListener = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, NotifyHubSettingsActivity.class));
             }
-        });
+        };
+        findViewById(R.id.btn_notifyhub_settings).setOnClickListener(openNotifyHubListener);
+        findViewById(R.id.row_notifyhub_settings).setOnClickListener(openNotifyHubListener);
         findViewById(R.id.btn_open_notifyhub_memos).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -258,8 +355,10 @@ public class MainActivity extends Activity {
         super.onResume();
         AlarmMonitorService.syncState(this);
         ScreenRefreshMonitor.ensureRegistered(this);
+        refreshCarSummaryCard();
         refreshWidgetList();
         refreshRefreshStatusCard();
+        refreshSettingsSummary();
         refreshSharedList();
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override
@@ -271,77 +370,232 @@ public class MainActivity extends Activity {
         }, 300L);
     }
 
+    private String getAppVersionName() {
+        try {
+            String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (name != null && !name.trim().isEmpty()) {
+                return name.trim();
+            }
+        } catch (Exception ignored) {
+        }
+        return "1.16.0";
+    }
+
+    private void triggerRefreshAll() {
+        AlarmMonitorService.syncState(this);
+        ScreenRefreshMonitor.ensureRegistered(this);
+        if (AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this).length > 0) {
+            AlarmWidgetRenderer.updateAllWidgets(this, false, "MANUAL");
+        }
+        if (WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(this).length > 0) {
+            WeatherWidgetRenderer.refreshAllIfStale(this, true);
+        }
+        if (CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(this).length > 0
+                || GeelyPreferences.isLoggedIn(this)) {
+            CarRangeWidgetRenderer.refreshAllIfStale(this, true, "MANUAL", 1);
+        }
+        Toast.makeText(this, "已触发服务与全部小组件刷新", Toast.LENGTH_SHORT).show();
+        refreshRefreshStatusCard();
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    refreshCarSummaryCard();
+                    refreshWidgetList();
+                    refreshRefreshStatusCard();
+                }
+            }
+        }, 800L);
+    }
+
+    private void quickRefreshCar() {
+        btnCarQuickRefresh.setEnabled(false);
+        btnCarQuickRefresh.setText("刷新中");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = CarRangeWidgetRenderer.fetchAndCacheBlocking(MainActivity.this);
+                CarRangeWidgetRenderer.renderAllFromCache(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        btnCarQuickRefresh.setEnabled(true);
+                        btnCarQuickRefresh.setText("刷新");
+                        refreshCarSummaryCard();
+                        refreshWidgetList();
+                        if (err == null) {
+                            Toast.makeText(MainActivity.this, "车辆状态已刷新", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(MainActivity.this, "刷新失败：" + err, Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void refreshCarSummaryCard() {
+        boolean loggedIn = GeelyPreferences.isLoggedIn(this);
+        if (!loggedIn) {
+            txtCarCardTitle.setText("吉利星愿");
+            txtCarCardSub.setText("点击绑定车辆副号，只读查询续航与锁车状态");
+            txtCarCardAlert.setVisibility(View.GONE);
+            txtCarCardRange.setText("-- KM");
+            btnCarQuickRefresh.setVisibility(View.GONE);
+            return;
+        }
+        String name = GeelyPreferences.getVehicleName(this);
+        int range = GeelyPreferences.getRangeKm(this);
+        int soc = GeelyPreferences.getBatteryPercent(this);
+        int mins = GeelyPreferences.getMinutesToFull(this);
+        boolean parked = GeelyPreferences.isLastParkedOff(this);
+        boolean unlocked = GeelyPreferences.isLastUnlocked(this);
+        boolean unclosed = GeelyPreferences.isLastUnclosed(this);
+        long updated = GeelyPreferences.getUpdatedAt(this);
+
+        txtCarCardTitle.setText(name);
+        txtCarCardRange.setText(GeelyFormatter.formatRangeNumber(range) + " KM");
+        btnCarQuickRefresh.setVisibility(View.VISIBLE);
+
+        StringBuilder sub = new StringBuilder();
+        sub.append(GeelyFormatter.formatSubLine(soc, mins));
+        sub.append(" · ").append(parked ? "静止停放" : "行驶中/未知");
+        sub.append(" · ").append(unlocked ? "未落锁" : "已落锁");
+        if (unclosed) {
+            sub.append(" · 窗盖未关");
+        }
+        if (GeelyPreferences.isCarBtBound(this)) {
+            sub.append("\n").append(GeelyPreferences.isBtInCar(this) ? "车载蓝牙已连（在车内）" : "车载蓝牙未连（已离车）");
+            if (updated > 0L) {
+                sub.append(" · ").append(timeFmt.format(new Date(updated)));
+            }
+        } else if (updated > 0L) {
+            sub.append(" · ").append(timeFmt.format(new Date(updated)));
+        }
+        txtCarCardSub.setText(sub.toString());
+
+        long now = System.currentTimeMillis();
+        String alertTag = GeelyPreferences.getAlertTag(this, now);
+        String err = GeelyPreferences.getLastError(this);
+        if (!alertTag.isEmpty()) {
+            txtCarCardAlert.setVisibility(View.VISIBLE);
+            txtCarCardAlert.setTextColor(0xFFFF3B30);
+            txtCarCardAlert.setText("提醒：" + alertTag);
+        } else if (err != null && !err.isEmpty()) {
+            txtCarCardAlert.setVisibility(View.VISIBLE);
+            txtCarCardAlert.setTextColor(0xFFF59E0B);
+            txtCarCardAlert.setText("最近异常：" + err);
+        } else {
+            txtCarCardAlert.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshSettingsSummary() {
+        if (txtSettingGeelySub != null) {
+            if (GeelyPreferences.isLoggedIn(this)) {
+                String btText = GeelyPreferences.isCarBtBound(this)
+                        ? ("蓝牙已绑 " + GeelyPreferences.getCarBtName(this))
+                        : "未绑车载蓝牙";
+                txtSettingGeelySub.setText("已绑定 " + GeelyPreferences.getVehicleName(this) + " · " + btText);
+            } else {
+                txtSettingGeelySub.setText("未登录 · 绑定车辆副号、蓝牙与刷新间隔");
+            }
+        }
+        if (txtSettingNotifyhubSub != null) {
+            NotifyHubConfig cfg = NotifyHubPreferences.load(this);
+            if (cfg.isConfigured()) {
+                txtSettingNotifyhubSub.setText(cfg.autoForward ? "已配置 Hook · 自动转发已开启" : "已配置 Hook · 手动转发");
+            } else {
+                txtSettingNotifyhubSub.setText("未配置 Hook 地址");
+            }
+        }
+    }
+
     private void refreshRefreshStatusCard() {
         if (cardRefreshStatus == null) {
             return;
         }
-        String serviceState = AlarmMonitorService.isRunning()
-                ? "运行中"
-                : (AlarmMonitorService.isStarting() ? "启动中" : "未启动");
+        boolean running = AlarmMonitorService.isRunning();
         String fgsErr = RefreshDiagnostics.getLastFgsError(this);
+        String serviceState = running ? "运行中" : (AlarmMonitorService.isStarting() ? "启动中" : "未启动");
         if (!fgsErr.isEmpty()) {
             serviceState += "（" + fgsErr + "）";
         }
+        txtStateFgs.setText(serviceState);
+        txtStateFgs.setTextColor(!fgsErr.isEmpty() ? 0xFFEF4444 : (running ? 0xFF10B981 : 0xFFF59E0B));
 
-        String listenerState = "屏幕直连="
-                + (ScreenRefreshMonitor.isDisplayListenerRegistered() ? "已注册" : "未注册")
-                + " · 广播="
-                + (ScreenRefreshMonitor.isScreenReceiverRegistered() ? "已注册" : "未注册");
+        boolean displayOk = ScreenRefreshMonitor.isDisplayListenerRegistered();
+        boolean recvOk = ScreenRefreshMonitor.isScreenReceiverRegistered();
+        txtStateListeners.setText((displayOk && recvOk) ? "双通道已就绪"
+                : ("直连" + (displayOk ? "✓" : "✗") + " · 广播" + (recvOk ? "✓" : "✗")));
+        txtStateListeners.setTextColor((displayOk && recvOk) ? 0xFF10B981 : 0xFFF59E0B);
 
         boolean bindEnabled = WakeBindService.isEnabled(this);
-        String bindState = bindEnabled
-                ? (WakeBindService.isConnected() ? "已连接（亮屏内核级自动解冻）" : "已授权（正在连接系统服务…）")
-                : "未开启（ColorOS 锁屏会冻结后台，请点下方按钮开启）";
+        boolean bindConnected = WakeBindService.isConnected();
+        txtStateWakeBind.setText(bindEnabled
+                ? (bindConnected ? "已连接" : "已授权·连接中")
+                : "未开启");
+        txtStateWakeBind.setTextColor(bindEnabled ? 0xFF10B981 : 0xFFF59E0B);
 
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         boolean ignoringBattery = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-        String batteryState = ignoringBattery ? "无限制（已放行）" : "受限（建议设为允许后台/无限制）";
-
-        txtRefreshStatus.setText(
-                "ColorOS 防冻结绑定：" + bindState + "\n"
-                + "前台监听服务：" + serviceState + "\n"
-                + "双通道监听：" + listenerState + "\n"
-                + "电池优化状态：" + batteryState
-        );
+        txtStateBattery.setText(ignoringBattery ? "无限制" : "受限");
+        txtStateBattery.setTextColor(ignoringBattery ? 0xFF10B981 : 0xFFF59E0B);
 
         String log = RefreshDiagnostics.getEventLog(this);
-        txtRefreshLog.setText(log.isEmpty() ? "最近刷新日志：暂无触发记录" : "最近刷新日志：\n" + log);
+        txtRefreshLog.setText(log.isEmpty() ? "暂无触发记录" : log);
 
         if (btnWakeBind != null) {
-            btnWakeBind.setText(bindEnabled
-                    ? "ColorOS 亮屏防冻结绑定：已开启（点击可查看）"
-                    : "开启 ColorOS 亮屏防冻结绑定（必开·零通知读取）");
+            btnWakeBind.setText(bindEnabled ? "防冻结绑定已开" : "开启防冻结绑定");
         }
         btnBatterySettings.setVisibility(View.VISIBLE);
-        btnBatterySettings.setText(ignoringBattery
-                ? "打开应用详情（确认耗电管理为完全允许后台）"
-                : "一键解除电池限制（必开，防锁屏冻结）");
+        btnBatterySettings.setText(ignoringBattery ? "应用耗电详情" : "解除电池限制");
+
+        if (txtStatusBanner != null) {
+            boolean allGood = bindEnabled && ignoringBattery && displayOk && recvOk;
+            if (allGood) {
+                txtStatusBanner.setText(bindConnected
+                        ? "● 亮屏刷新正常 · 防冻结已连接"
+                        : "● 亮屏刷新已就绪");
+                txtStatusBanner.setTextColor(0xFF10B981);
+            } else {
+                txtStatusBanner.setText("● 保活或电池设置未就绪，点击处理");
+                txtStatusBanner.setTextColor(0xFFF59E0B);
+            }
+        }
     }
 
     private void switchTab(int tab) {
         currentTab = tab;
         float density = getResources().getDisplayMetrics().density;
         boolean showWidgets = (tab == TAB_WIDGETS);
+        boolean showShared = (tab == TAB_SHARED);
+        boolean showSettings = (tab == TAB_SETTINGS);
 
         sectionWidgets.setVisibility(showWidgets ? View.VISIBLE : View.GONE);
-        sectionShared.setVisibility(showWidgets ? View.GONE : View.VISIBLE);
+        sectionShared.setVisibility(showShared ? View.VISIBLE : View.GONE);
+        sectionSettings.setVisibility(showSettings ? View.VISIBLE : View.GONE);
 
         styleTab(tabWidgets, showWidgets, density);
-        styleTab(tabShared, !showWidgets, density);
+        styleTab(tabShared, showShared, density);
+        styleTab(tabSettings, showSettings, density);
     }
 
     private void styleTab(TextView tv, boolean active, float density) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(10 * density);
         if (active) {
-            gd.setColor(getColor(R.color.accent_blue));
-            tv.setTextColor(Color.WHITE);
-        } else {
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(9 * density);
             gd.setColor(getColor(R.color.surface_card));
             gd.setStroke(Math.round(1 * density), getColor(R.color.card_stroke));
+            tv.setBackground(gd);
+            tv.setTextColor(getColor(R.color.accent_blue));
+        } else {
+            tv.setBackground(null);
             tv.setTextColor(getColor(R.color.text_secondary));
         }
-        tv.setBackground(gd);
     }
 
     private void refreshWidgetList() {
@@ -350,8 +604,12 @@ public class MainActivity extends Activity {
         int[] alarmIds = AlarmWidgetRenderer.getAllPlacedAlarmWidgetIds(this);
         int[] weatherIds = WeatherWidgetRenderer.getAllPlacedWeatherWidgetIds(this);
         int[] carIds = CarRangeWidgetRenderer.getAllPlacedCarWidgetIds(this);
+        int total = countdownIds.length + alarmIds.length + weatherIds.length + carIds.length;
+        if (txtWidgetSectionTitle != null) {
+            txtWidgetSectionTitle.setText(total > 0 ? ("桌面小工具 (" + total + ")") : "桌面小工具");
+        }
 
-        if (countdownIds.length == 0 && alarmIds.length == 0 && weatherIds.length == 0 && carIds.length == 0) {
+        if (total == 0) {
             emptyHint.setVisibility(View.VISIBLE);
             return;
         }
@@ -366,7 +624,7 @@ public class MainActivity extends Activity {
                     cfg.targetDate, LocalDate.parse(WidgetConfig.DEFAULT_DATE));
             CountdownFormatter.Result result = CountdownFormatter.format(today, target);
             String unit = cfg.showUnit ? result.unitText : "";
-            addWidgetRow(density, cfg, cfg.title,
+            addWidgetRow(density, cfg, "倒计时", 0xFF3B82F6, cfg.title,
                     result.statusLabel + " · 目标 " + result.dateText,
                     result.valueText + (unit.isEmpty() ? "" : " " + unit),
                     WidgetConfigActivity.class, widgetId);
@@ -378,8 +636,8 @@ public class MainActivity extends Activity {
         for (final int widgetId : alarmIds) {
             WidgetConfig cfg = WidgetPreferences.load(this, widgetId);
             String title = cfg.title.equals(WidgetConfig.DEFAULT_TITLE) ? "下一个闹钟" : cfg.title;
-            addWidgetRow(density, cfg, title,
-                    "闹钟 · " + alarmResult.timeLabel,
+            addWidgetRow(density, cfg, "闹钟", 0xFFF59E0B, title,
+                    alarmResult.timeLabel,
                     alarmResult.displayText,
                     AlarmWidgetConfigActivity.class, widgetId);
         }
@@ -390,8 +648,8 @@ public class MainActivity extends Activity {
                     wcfg.cachedTemp, wcfg.cachedWeatherCode, wcfg.cachedIsDay);
             String detail = WeatherFormatter.formatWeatherDetail(
                     wcfg.cityName, wcfg.cachedMinTemp, wcfg.cachedMaxTemp, wcfg.showHighLow);
-            addWidgetRow(density, wcfg.toStyleConfig(), "时钟天气 · " + wcfg.cityName,
-                    detail + " · 每" + wcfg.refreshIntervalMinutes + "分钟亮屏刷新",
+            addWidgetRow(density, wcfg.toStyleConfig(), "天气", 0xFF0EA5E9, wcfg.cityName,
+                    detail + " · 冷却" + wcfg.refreshIntervalMinutes + "分",
                     summary,
                     WeatherWidgetConfigActivity.class, widgetId);
         }
@@ -405,22 +663,23 @@ public class MainActivity extends Activity {
         for (final int widgetId : carIds) {
             WidgetConfig carStyle = GeelyPreferences.loadWidgetStyle(this, widgetId);
             String subtitle = geelyLoggedIn
-                    ? (GeelyFormatter.formatSubLine(carSoc, carMins) + " · 亮屏冷却" + carInterval + "分钟")
+                    ? (GeelyFormatter.formatSubLine(carSoc, carMins) + " · 冷却" + carInterval + "分")
                     : "未登录 · 点击绑定车辆";
             String rightValue = GeelyFormatter.formatRangeNumber(carRange) + " KM";
-            addWidgetRow(density, carStyle, "车辆续航 · " + carName,
+            addWidgetRow(density, carStyle, "续航", 0xFF10B981, carName,
                     subtitle, rightValue, GeelyConfigActivity.class, widgetId);
         }
     }
 
-    private void addWidgetRow(float density, WidgetConfig cfg, String title,
-                              String subtitle, String rightValue,
+    private void addWidgetRow(float density, WidgetConfig cfg, String typeTag, int tagColor,
+                              String title, String subtitle, String rightValue,
                               final Class<?> targetActivity, final int widgetId) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = Math.round(16 * density);
-        card.setPadding(pad, pad, pad, pad);
+        int padH = Math.round(16 * density);
+        int padV = Math.round(14 * density);
+        card.setPadding(padH, padV, padH, padV);
         card.setBackground(makeCardBg(density));
 
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
@@ -435,23 +694,53 @@ public class MainActivity extends Activity {
         left.setLayoutParams(new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView badge = new TextView(this);
+        badge.setText(typeTag);
+        badge.setTextSize(10f);
+        badge.setTextColor(tagColor);
+        badge.setPadding(Math.round(6 * density), Math.round(2 * density),
+                Math.round(6 * density), Math.round(2 * density));
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setCornerRadius(6 * density);
+        badgeBg.setColor((tagColor & 0x00FFFFFF) | 0x1F000000);
+        badge.setBackground(badgeBg);
+        titleRow.addView(badge);
+
         TextView titleTv = new TextView(this);
         titleTv.setText(title);
-        titleTv.setTextSize(16f);
+        titleTv.setTextSize(15f);
         titleTv.setTextColor(getColor(R.color.text_primary));
-        left.addView(titleTv);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleLp.leftMargin = Math.round(8 * density);
+        titleTv.setLayoutParams(titleLp);
+        titleRow.addView(titleTv);
+
+        left.addView(titleRow);
 
         TextView dateTv = new TextView(this);
         dateTv.setText(subtitle);
-        dateTv.setTextSize(13f);
+        dateTv.setTextSize(12f);
         dateTv.setTextColor(getColor(R.color.text_secondary));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = Math.round(4 * density);
+        dateTv.setLayoutParams(subLp);
         left.addView(dateTv);
 
         TextView valueTv = new TextView(this);
         valueTv.setText(WidgetRenderer.applyFont(rightValue, cfg));
-        valueTv.setTextSize(20f);
+        valueTv.setTextSize(18f);
         valueTv.setTextColor(cfg.getAccentColor() == 0xFFFFFFFF
                 ? getColor(R.color.text_primary) : cfg.getAccentColor());
+        LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        valLp.leftMargin = Math.round(10 * density);
+        valueTv.setLayoutParams(valLp);
 
         card.addView(left);
         card.addView(valueTv);
@@ -471,7 +760,7 @@ public class MainActivity extends Activity {
     private void refreshSharedList() {
         sharedListContainer.removeAllViews();
         List<SharedItem> items = SharedItemStore.loadAll(this);
-        txtSharedCount.setText("已收到的内容 (" + items.size() + ")");
+        txtSharedCount.setText("已收集 (" + items.size() + ")");
         btnClearShared.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
 
         String lastDiag = SharedItemStore.loadLastReceiveLog(this);
