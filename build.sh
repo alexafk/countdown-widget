@@ -42,17 +42,18 @@ echo "使用 Platform Jar: $ANDROID_JAR"
 rm -rf "$BUILD_DIR"
 mkdir -p "$GEN_DIR" "$CLASSES_DIR" "$TEST_CLASSES_DIR" "$DEX_DIR" "$APK_DIR"
 
-echo "==> [1/7] 运行日期计算、闹钟格式化、自适应字号、分享解析与Markdown转换单元测试"
+echo "==> [1/7] 运行日期计算、闹钟格式化、自适应字号、分享解析与 NotifyHub 配置单元测试"
 javac -encoding UTF-8 -d "$TEST_CLASSES_DIR" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/CountdownFormatter.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/WidgetSizeCalculator.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/AlarmFormatter.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/SharedItemParser.java" \
-  "$ROOT_DIR/src/com/oneplus/countdownwidget/WeChatHtmlToMarkdown.java" \
-  "$ROOT_DIR/src/com/oneplus/countdownwidget/SphMetaParser.java" \
+  "$ROOT_DIR/src/com/oneplus/countdownwidget/NotifyHubConfig.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/WeatherFormatter.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/WidgetConfig.java" \
   "$ROOT_DIR/src/com/oneplus/countdownwidget/WeatherConfig.java" \
+  "$ROOT_DIR/src/com/oneplus/countdownwidget/GeelyFormatter.java" \
+  "$ROOT_DIR/src/com/oneplus/countdownwidget/VersionChecker.java" \
   "$ROOT_DIR/tests/CountdownFormatterTest.java"
 java -cp "$TEST_CLASSES_DIR" CountdownFormatterTest
 

@@ -191,10 +191,17 @@ public class MainActivity extends Activity {
                 importFromClipboard();
             }
         });
-        findViewById(R.id.btn_memos_settings).setOnClickListener(new View.OnClickListener() {
+        findViewById(R.id.btn_notifyhub_settings).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, MemosSettingsActivity.class));
+                startActivity(new Intent(MainActivity.this, NotifyHubSettingsActivity.class));
+            }
+        });
+        findViewById(R.id.btn_open_notifyhub_memos).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                NotifyHubConfig cfg = NotifyHubPreferences.load(MainActivity.this);
+                openUrl(NotifyHubConfig.buildMemosPageUrl(cfg.hookUrl));
             }
         });
 
@@ -497,17 +504,17 @@ public class MainActivity extends Activity {
         timeTv.setLayoutParams(timeLp);
         header.addView(timeTv);
 
-        // Memos 同步状态小徽章
+        // NotifyHub 转发状态小徽章
         if (!SharedItem.SYNC_NONE.equals(item.memosStatus)) {
             TextView syncBadge = new TextView(this);
             int badgeColor = 0xFF64748B;
-            String syncLabel = "同步中";
+            String syncLabel = "转发中";
             if (SharedItem.SYNC_SYNCED.equals(item.memosStatus)) {
                 badgeColor = 0xFF10B981;
-                syncLabel = "已发 Memos";
+                syncLabel = "已发 NotifyHub";
             } else if (SharedItem.SYNC_FAILED.equals(item.memosStatus)) {
                 badgeColor = 0xFFEF4444;
-                syncLabel = "发送失败";
+                syncLabel = "转发失败";
             }
             syncBadge.setText(syncLabel);
             syncBadge.setTextSize(10f);
@@ -544,7 +551,7 @@ public class MainActivity extends Activity {
             card.addView(subTv);
         }
 
-        // 同步失败时展示具体错误原因，便于排查
+        // 转发失败时展示具体错误原因，便于排查
         if (SharedItem.SYNC_FAILED.equals(item.memosStatus)
                 && item.memosMessage != null && !item.memosMessage.isEmpty()) {
             TextView errTv = new TextView(this);
@@ -559,44 +566,6 @@ public class MainActivity extends Activity {
             errLp.topMargin = Math.round(4 * density);
             errTv.setLayoutParams(errLp);
             card.addView(errTv);
-        } else if (SharedItem.SYNC_SYNCED.equals(item.memosStatus)
-                && SharedItemParser.TYPE_WECHAT_VIDEO.equals(item.type)
-                && !item.hasVideoUrl()
-                && item.memosMessage != null && !item.memosMessage.isEmpty()) {
-            TextView noteTv = new TextView(this);
-            noteTv.setText("提示：" + item.memosMessage);
-            noteTv.setTextSize(11f);
-            noteTv.setTextColor(0xFFD97706);
-            noteTv.setMaxLines(3);
-            LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-            );
-            noteLp.topMargin = Math.round(4 * density);
-            noteTv.setLayoutParams(noteLp);
-            card.addView(noteTv);
-        }
-
-        // 已解析出无水印 MP4 直链时在卡片中醒目展示，支持直接点击播放
-        if (item.hasVideoUrl()) {
-            TextView videoUrlTv = new TextView(this);
-            videoUrlTv.setText("🎬 无水印直链：" + item.videoUrl);
-            videoUrlTv.setTextSize(12f);
-            videoUrlTv.setTextColor(0xFF10B981);
-            videoUrlTv.setMaxLines(2);
-            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-            );
-            vLp.topMargin = Math.round(6 * density);
-            videoUrlTv.setLayoutParams(vLp);
-            videoUrlTv.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    openUrl(item.videoUrl);
-                }
-            });
-            card.addView(videoUrlTv);
         }
 
         if (item.isMedia() && item.filePath != null && new File(item.filePath).exists()) {
@@ -637,29 +606,13 @@ public class MainActivity extends Activity {
                         }
                     }));
         } else if (item.hasUrl()) {
-            if (item.hasVideoUrl()) {
-                actions.addView(makeActionChip("播放直链", 0xFF10B981, density,
-                        new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                openUrl(item.videoUrl);
-                            }
-                        }));
-                actions.addView(makeActionChip("复制直链", getColor(R.color.accent_blue), density,
-                        new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                copyText(item.videoUrl);
-                            }
-                        }));
-            }
-            String syncText = SharedItem.SYNC_SYNCED.equals(item.memosStatus) ? "重发 Memos"
-                    : (SharedItem.SYNC_FAILED.equals(item.memosStatus) ? "重试 Memos" : "发到 Memos");
+            String syncText = SharedItem.SYNC_SYNCED.equals(item.memosStatus) ? "重发"
+                    : (SharedItem.SYNC_FAILED.equals(item.memosStatus) ? "重试" : "发到 NotifyHub");
             actions.addView(makeActionChip(syncText, 0xFF10B981, density,
                     new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            triggerMemosSync(item);
+                            triggerNotifyHubForward(item);
                         }
                     }));
             actions.addView(makeActionChip("打开链接", getColor(R.color.accent_blue), density,
@@ -813,24 +766,24 @@ public class MainActivity extends Activity {
         refreshSharedList();
         if (added > 0) {
             Toast.makeText(this, "已导入：" + SharedItemParser.getTypeLabel(parsed.type), Toast.LENGTH_SHORT).show();
-            MemosConfig memosCfg = MemosPreferences.load(this);
-            if (memosCfg.isConfigured() && memosCfg.autoSync && item.hasUrl()) {
-                triggerMemosSync(item);
+            NotifyHubConfig nhCfg = NotifyHubPreferences.load(this);
+            if (nhCfg.isConfigured() && nhCfg.autoForward && item.hasUrl()) {
+                triggerNotifyHubForward(item);
             }
         } else {
             Toast.makeText(this, "该链接已存在，未重复添加", Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void triggerMemosSync(final SharedItem item) {
-        MemosConfig cfg = MemosPreferences.load(this);
+    private void triggerNotifyHubForward(final SharedItem item) {
+        NotifyHubConfig cfg = NotifyHubPreferences.load(this);
         if (!cfg.isConfigured()) {
-            Toast.makeText(this, "请先在“自建 Memos 同步设置”中填写地址与 Token", Toast.LENGTH_LONG).show();
-            startActivity(new Intent(this, MemosSettingsActivity.class));
+            Toast.makeText(this, "请先在“NotifyHub 转发设置”中填写 Hook 地址", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(this, NotifyHubSettingsActivity.class));
             return;
         }
-        Toast.makeText(this, "正在抓取排版并发送到 Memos…", Toast.LENGTH_SHORT).show();
-        MemosSyncManager.syncItemAsync(this, item, new MemosSyncManager.Callback() {
+        Toast.makeText(this, "正在转发链接至 NotifyHub…", Toast.LENGTH_SHORT).show();
+        NotifyHubForwardManager.forwardItemAsync(this, item, new NotifyHubForwardManager.Callback() {
             @Override
             public void onComplete(final boolean success, final String message) {
                 runOnUiThread(new Runnable() {

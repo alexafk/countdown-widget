@@ -85,7 +85,9 @@ public class ShareReceiveActivity extends Activity {
                     public void run() {
                         String msg;
                         if (result.addedCount > 0) {
-                            msg = "已提取并保存 " + result.addedCount + " 条链接";
+                            msg = result.retriggeredCount > 0
+                                    ? ("已提取 " + result.addedCount + " 条链接并转发至 NotifyHub")
+                                    : ("已提取并保存 " + result.addedCount + " 条链接");
                         } else if (result.foundCount > 0) {
                             msg = "链接已存在，已跳过重复采集";
                         } else if (!result.errorHint.isEmpty()) {
@@ -177,8 +179,8 @@ public class ShareReceiveActivity extends Activity {
 
         int retriggered = 0;
         if (added > 0) {
-            MemosConfig memosCfg = MemosPreferences.load(this);
-            if (memosCfg.isConfigured() && memosCfg.autoSync) {
+            NotifyHubConfig nhCfg = NotifyHubPreferences.load(this);
+            if (nhCfg.isConfigured() && nhCfg.autoForward) {
                 List<SharedItem> latest = SharedItemStore.loadAll(this);
                 int triggered = 0;
                 for (SharedItem item : latest) {
@@ -186,13 +188,14 @@ public class ShareReceiveActivity extends Activity {
                         break;
                     }
                     if (item.hasUrl()) {
-                        MemosSyncManager.syncItemAsync(this, item, null);
+                        NotifyHubForwardManager.forwardItemAsync(this, item, null);
                         triggered++;
+                        retriggered++;
                     }
                 }
             }
         }
-        // 每个链接只允许采集一次：已存在链接不再自动重新采集或新建 Memo
+        // 每个链接只允许自动转发一次：已存在链接不再重复推送
         return new HandleResult(added, items.size(), retriggered, fromZip, firstError);
     }
 

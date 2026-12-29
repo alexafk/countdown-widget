@@ -258,7 +258,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:lineSpacingExtra="3dp"
-                        android:text="• 微信转发聊天记录 .zip → 用其他应用打开/分享到“1倒计时”，自动解析里面的“聊天记录.txt”，仅提取并保存公众号与视频号链接（自动忽略图片和视频，不占存储）。\n• 也可直接复制链接后点下方按钮一键导入。"
+                        android:text="• 微信转发聊天记录 .zip 或分享链接到“1倒计时”，仅提取公众号与视频号链接并自动转发至斯巴达 NotifyHub（忽略图片/视频，不占手机存储）。\n• 正文抓取、图片转存与视频号无水印解析全部由服务端 NotifyHub 完成，可随时打开内置 Memos 页面查看。"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
 
@@ -268,21 +268,32 @@
                         android:layout_height="40dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_button_primary"
-                        android:text="从剪贴板一键导入链接/文字"
+                        android:text="从剪贴板一键导入并转发"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <Button
-                        android:id="@+id/btn_memos_settings"
+                        android:id="@+id/btn_notifyhub_settings"
                         android:layout_width="match_parent"
                         android:layout_height="40dp"
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_button_secondary"
-                        android:text="自建 Memos 同步设置"
+                        android:text="NotifyHub 转发设置"
                         android:textAllCaps="false"
                         android:textColor="@color/accent_blue"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btn_open_notifyhub_memos"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_button_secondary"
+                        android:text="打开 NotifyHub Memos 页面"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
                 </LinearLayout>
 

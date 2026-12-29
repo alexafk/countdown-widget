@@ -1,7 +1,7 @@
 package com.oneplus.countdownwidget;
 
 /**
- * 接收到的微信转发内容数据模型（含 Memos 同步状态）。
+ * 接收到的微信转发内容数据模型（含 NotifyHub 转发状态；保留历史 JSON 字段名以兼容覆盖升级）。
  */
 public final class SharedItem {
 

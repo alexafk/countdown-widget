@@ -2,9 +2,8 @@ import com.oneplus.countdownwidget.AlarmFormatter;
 import com.oneplus.countdownwidget.CountdownFormatter;
 import com.oneplus.countdownwidget.GeelyFormatter;
 import com.oneplus.countdownwidget.VersionChecker;
+import com.oneplus.countdownwidget.NotifyHubConfig;
 import com.oneplus.countdownwidget.SharedItemParser;
-import com.oneplus.countdownwidget.SphMetaParser;
-import com.oneplus.countdownwidget.WeChatHtmlToMarkdown;
 import com.oneplus.countdownwidget.WeatherConfig;
 import com.oneplus.countdownwidget.WeatherFormatter;
 import com.oneplus.countdownwidget.WidgetSizeCalculator;
@@ -173,67 +172,6 @@ public class CountdownFormatterTest {
         String imageOnlyLog = "·[图片] 微信图片_202612201118_1.jpg\n";
         assertEq(0, SharedItemParser.parseWeChatChatLog(imageOnlyLog).size(), "image only zip should skip");
 
-        // 公众号 HTML -> 高保真 Markdown 排版转换测试
-        String mockWeChatHtml =
-                "<html><head><meta property='og:title' content='Fallback Title'/></head><body>"
-                + "<h1 id='activity-name'>AI 动画实战指南 &amp; 复盘</h1>"
-                + "<a id='js_name'>极客周刊</a>"
-                + "<script>var publish_time = '2026-12-20';</script>"
-                + "<div class='rich_media_content' id='js_content'>"
-                + "<h2>核心思路</h2>"
-                + "<p>这是<strong>加粗</strong>与<em>斜体</em>，还有<a href='https://example.com'>参考链接</a>。</p>"
-                + "<blockquote>重点摘要&nbsp;引用内容</blockquote>"
-                + "<ul><li>第一点</li><li>第二点</li></ul>"
-                + "<img data-src='https://mmbiz.qpic.cn/demo/1?wx_fmt=png' alt='示例图'/>"
-                + "<pre><code>System.out.println(\"hi\");</code></pre>"
-                + "<script>evil();</script>"
-                + "</div></body></html>";
-
-        WeChatHtmlToMarkdown.Article art = WeChatHtmlToMarkdown.extractArticle(
-                mockWeChatHtml, "https://mp.weixin.qq.com/s/test123");
-        assertEq("AI 动画实战指南 & 复盘", art.title, "extract article title");
-        assertEq("极客周刊", art.author, "extract article author");
-        assertEq("2026-12-20", art.publishTime, "extract publish time");
-        assertEq(false, art.blockedByCaptcha, "not blocked");
-
-        String md = WeChatHtmlToMarkdown.htmlToMarkdown(art.bodyHtml, new WeChatHtmlToMarkdown.ImageResolver() {
-            @Override
-            public String resolve(String originalUrl) {
-                return "https://memos.local/file/resources/r1/wx_img_1.png";
-            }
-        });
-        assertTrue(md.contains("## 核心思路"), "md should contain h2 heading");
-        assertTrue(md.contains("**加粗**"), "md should contain bold");
-        assertTrue(md.contains("*斜体*"), "md should contain italic");
-        assertTrue(md.contains("[参考链接](https://example.com)"), "md should contain link");
-        assertTrue(md.contains("> 重点摘要 引用内容"), "md should contain blockquote");
-        assertTrue(md.contains("- 第一点"), "md should contain ul li");
-        assertTrue(md.contains("![示例图](https://memos.local/file/resources/r1/wx_img_1.png)"), "md should replace img");
-        assertTrue(md.contains("```"), "md should contain code block");
-        assertTrue(!md.contains("evil()"), "md should strip script");
-
-        String composed = WeChatHtmlToMarkdown.composeMemoMarkdown(
-                art.title, art.author, art.publishTime, art.sourceUrl, md, "#微信收藏 #公众号");
-        assertTrue(composed.startsWith("# AI 动画实战指南 & 复盘"), "composed starts with title");
-        assertTrue(composed.contains("#公众号"), "composed contains tag");
-
-        // 公众号内嵌视频直链提取测试（iframe、mp-common-videosnap、script mpvideo）
-        String videoHtml =
-                "<html><body><div id='js_content'>"
-                + "<p>视频演示如下：</p>"
-                + "<iframe class='video_iframe' data-src='https://v.qq.com/txp/iframe/player.html?vid=abc123'></iframe>"
-                + "<mp-common-videosnap data-desc='演示片段'></mp-common-videosnap>"
-                + "</div><script>"
-                + "var video='https:\\/\\/mpvideo.qpic.cn\\/0bc3abc.f10002.mp4?dis_k=1\\x26dis_t=2';"
-                + "</script></body></html>";
-        WeChatHtmlToMarkdown.Article vArt = WeChatHtmlToMarkdown.extractArticle(
-                videoHtml, "https://mp.weixin.qq.com/s/vtest");
-        String vMd = WeChatHtmlToMarkdown.htmlToMarkdown(vArt.bodyHtml, null);
-        assertTrue(vMd.contains("[🎬 观看腾讯视频](https://v.qq.com/txp/iframe/player.html?vid=abc123)"), "iframe link");
-        assertTrue(vMd.contains("演示片段"), "videosnap desc");
-        assertTrue(vArt.videoUrls.size() >= 1, "should extract script mpvideo url");
-        assertTrue(vArt.videoUrls.contains("https://mpvideo.qpic.cn/0bc3abc.f10002.mp4?dis_k=1&dis_t=2"), "decoded mp4 url");
-
         // 跨行微信聊天记录（标题在上一行、URL 在下一行）+ 图片/视频混排忽略测试
         String multiLineChatLog =
                 "·[链接] 跨行标题测试文章\n"
@@ -273,59 +211,30 @@ public class CountdownFormatterTest {
         assertEq("https://mp.weixin.qq.com/s?__biz=abc&mid=1", cleanTitle.url, "url should be https");
         assertTrue(!cleanTitle.title.contains("http"), "title must not contain http");
 
-        // 长 Markdown 按 UTF-8 7000 字节分片测试（兼容 Memos 8KB 限制）
-        StringBuilder longMd = new StringBuilder("# 长游记标题\n\n");
-        for (int i = 1; i <= 90; i++) {
-            longMd.append("第").append(i).append("段：马尔代夫攻略非常详细，包含机票、酒店、浮潜、防晒与餐饮推荐内容。\n\n");
-        }
-        java.util.List<String> chunks = WeChatHtmlToMarkdown.splitMarkdownByUtf8Bytes(longMd.toString(), 7000);
-        assertTrue(chunks.size() > 1, "long markdown should split into multiple chunks");
-        for (int i = 0; i < chunks.size(); i++) {
-            int len = chunks.get(i).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-            assertTrue(len <= 7000, "chunk " + i + " utf8 bytes <= 7000");
-        }
-        assertTrue(chunks.get(0).contains("第1段："), "first chunk keeps start");
-        assertTrue(chunks.get(chunks.size() - 1).contains("第90段："), "last chunk keeps end");
-
-        // 视频号公开页元数据提取与 Markdown 组装测试
-        String sphHtml =
-                "<html><head>"
-                + "<meta content=\"阿卡贝拉纯人声 &amp; 搞笑\" property=\"og:title\" />"
-                + "<meta property=\"og:description\" content=\"本色出演精彩合集\" />"
-                + "<meta property=\"og:image\" content=\"//wx.qlogo.cn/cover.jpg\" />"
-                + "<meta property=\"og:article:author\" content=\"纯人声小队\" />"
-                + "</head></html>";
-        SphMetaParser.Meta sphMeta = SphMetaParser.parsePublicPreviewHtml(sphHtml);
-        assertEq("阿卡贝拉纯人声 & 搞笑", sphMeta.title, "sph og title");
-        assertEq("本色出演精彩合集", sphMeta.description, "sph og desc");
-        assertEq("https://wx.qlogo.cn/cover.jpg", sphMeta.coverUrl, "sph og image normalized");
-        assertEq("纯人声小队", sphMeta.author, "sph og author");
-
-        SphMetaParser.Meta webhookMeta = new SphMetaParser.Meta(
-                sphMeta.title, sphMeta.author, sphMeta.description,
-                sphMeta.coverUrl, "http://43.143.1.177:8787/media/abc.mp4", "");
-        String sphMd = SphMetaParser.buildVideoBodyMarkdown(
-                webhookMeta, "fallback", "/file/attachments/a1/wx_img_1.jpg");
-        assertTrue(sphMd.contains("![视频封面](/file/attachments/a1/wx_img_1.jpg)"), "sph md saved cover");
-        assertTrue(sphMd.contains("[🎬 无水印视频下载 / 播放](http://43.143.1.177:8787/media/abc.mp4)"), "sph md video url");
-        assertTrue(sphMd.contains("本色出演精彩合集"), "sph md desc");
-
-        // 视频号解析服务地址规范化与健康检查地址推导测试
-        assertEq("http://43.143.1.177:8787/parse",
-                SphMetaParser.normalizeParseEndpoint("http://43.143.1.177:8787"),
-                "normalize bare host port");
-        assertEq("http://43.143.1.177:8787/parse",
-                SphMetaParser.normalizeParseEndpoint("http://43.143.1.177:8787/"),
-                "normalize trailing slash");
-        assertEq("http://43.143.1.177:8787/parse",
-                SphMetaParser.normalizeParseEndpoint("http://43.143.1.177:8787/parse/"),
-                "normalize existing parse");
-        assertEq("http://43.143.1.177:8787/health",
-                SphMetaParser.buildHealthEndpoint("http://43.143.1.177:8787"),
-                "health endpoint from bare host");
-        assertEq("http://43.143.1.177:8787/health",
-                SphMetaParser.buildHealthEndpoint("http://43.143.1.177:8787/parse"),
-                "health endpoint from parse");
+        // NotifyHub 转发配置规范化、地址推导与标签解析测试
+        assertEq("https://msg.kapen.com/hook/wechat",
+                NotifyHubConfig.normalizeHookUrl("https://msg.kapen.com"),
+                "normalize bare domain adds /hook/wechat");
+        assertEq("https://msg.kapen.com/hook/wechat",
+                NotifyHubConfig.normalizeHookUrl("https://msg.kapen.com/"),
+                "normalize trailing slash adds /hook/wechat");
+        assertEq("https://msg.kapen.com/hook/custom",
+                NotifyHubConfig.normalizeHookUrl("https://msg.kapen.com/hook/custom/"),
+                "preserve custom hook path");
+        assertEq("https://msg.kapen.com/health",
+                NotifyHubConfig.buildHealthUrl("https://msg.kapen.com/hook/wechat"),
+                "derive health url");
+        assertEq("https://msg.kapen.com/memos",
+                NotifyHubConfig.buildMemosPageUrl("https://msg.kapen.com/hook/wechat"),
+                "derive memos page url");
+        assertEq("http://192.168.1.10:1001/health",
+                NotifyHubConfig.buildHealthUrl("http://192.168.1.10:1001/hook/wechat"),
+                "derive health url with port");
+        java.util.List<String> nhTags = NotifyHubConfig.parseTags("#微信收藏, 重要，#微信收藏  #阅读");
+        assertEq(3, nhTags.size(), "parseTags deduplicates and strips #");
+        assertEq("微信收藏", nhTags.get(0), "first tag");
+        assertEq("重要", nhTags.get(1), "second tag");
+        assertEq("阅读", nhTags.get(2), "third tag");
 
         // 时钟天气格式化与刷新冷却判断测试
         assertEq("晴", WeatherFormatter.describeWmoCode(0), "wmo 0 clear");
