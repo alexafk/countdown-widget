@@ -36,6 +36,9 @@ public final class GeelyPreferences {
     private static final String KEY_LAST_PARKED_OFF = "last_parked_off";
     private static final String KEY_LAST_UNLOCKED = "last_unlocked";
     private static final String KEY_LAST_UNCLOSED = "last_unclosed";
+    private static final String KEY_LAST_WIN_OPEN = "last_win_open";
+    private static final String KEY_LAST_TRUNK_OPEN = "last_trunk_open";
+    private static final String KEY_LAST_HOOD_OPEN = "last_hood_open";
     private static final String KEY_SAFETY_SUMMARY = "safety_summary";
     private static final String KEY_LAST_UNLOCKED_NORMAL_MS = "last_unlocked_normal_ms";
     private static final String KEY_LAST_UNCLOSED_NORMAL_MS = "last_unclosed_normal_ms";
@@ -154,6 +157,9 @@ public final class GeelyPreferences {
                 .putBoolean(KEY_LAST_PARKED_OFF, status.parkedOff)
                 .putBoolean(KEY_LAST_UNLOCKED, status.unlocked)
                 .putBoolean(KEY_LAST_UNCLOSED, status.unclosed)
+                .putBoolean(KEY_LAST_WIN_OPEN, status.winOpen)
+                .putBoolean(KEY_LAST_TRUNK_OPEN, status.trunkOpen)
+                .putBoolean(KEY_LAST_HOOD_OPEN, status.hoodOpen)
                 .putLong(KEY_UNLOCKED_SINCE_MS, nextUnlockedSince)
                 .putLong(KEY_UNCLOSED_SINCE_MS, nextUnclosedSince)
                 .putString(KEY_SAFETY_SUMMARY, status.safetySummary == null ? "" : status.safetySummary)
@@ -274,6 +280,18 @@ public final class GeelyPreferences {
         return prefs(context).getBoolean(KEY_LAST_UNCLOSED, false);
     }
 
+    public static boolean isLastWinOpen(Context context) {
+        return prefs(context).getBoolean(KEY_LAST_WIN_OPEN, false);
+    }
+
+    public static boolean isLastTrunkOpen(Context context) {
+        return prefs(context).getBoolean(KEY_LAST_TRUNK_OPEN, false);
+    }
+
+    public static boolean isLastHoodOpen(Context context) {
+        return prefs(context).getBoolean(KEY_LAST_HOOD_OPEN, false);
+    }
+
     public static boolean isUnlockedAlertActive(Context context, long nowMillis) {
         if (isCarBtBound(context) && isBtInCar(context)) {
             return false;
@@ -326,6 +344,9 @@ public final class GeelyPreferences {
                 .remove(KEY_LAST_PARKED_OFF)
                 .remove(KEY_LAST_UNLOCKED)
                 .remove(KEY_LAST_UNCLOSED)
+                .remove(KEY_LAST_WIN_OPEN)
+                .remove(KEY_LAST_TRUNK_OPEN)
+                .remove(KEY_LAST_HOOD_OPEN)
                 .remove(KEY_SAFETY_SUMMARY)
                 .remove(KEY_LAST_UNLOCKED_NORMAL_MS)
                 .remove(KEY_LAST_UNCLOSED_NORMAL_MS)

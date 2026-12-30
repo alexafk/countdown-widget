@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneplus.countdownwidget"
-    android:versionCode="53"
-    android:versionName="1.16.3">
+    android:versionCode="54"
+    android:versionName="1.17.0">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -291,6 +291,11 @@
             android:authorities="com.oneplus.countdownwidget.apkprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- 车辆小组件内部控车广播接收器（仅限本应用显式触发远程锁车/关窗，禁止外部调用） -->
+        <receiver
+            android:name=".CarControlReceiver"
+            android:exported="false" />
 
         <!-- 跨午夜、闹钟变化、时间/时区变化、重启及覆盖安装刷新广播接收器 -->
         <receiver

@@ -462,6 +462,33 @@ public class CountdownFormatterTest {
         assertEq(GeelyFormatter.COLOR_BATTERY_HIGH, GeelyFormatter.getBatteryColor(82), "battery 82 green");
         assertEq(GeelyFormatter.COLOR_BATTERY_HIGH, GeelyFormatter.getBatteryColor(100), "battery 100 green");
 
+        // XCHANGER 车窗细粒度判断与远程控车请求体构造测试
+        assertEq(false, GeelyFormatter.isXchangerWindowOpen(
+                new String[]{"2", "2", "2", "2"}, new int[]{0, 0, 0, 0}), "windows all closed");
+        assertEq(true, GeelyFormatter.isXchangerWindowOpen(
+                new String[]{"2", "1", "2", "2"}, new int[]{0, 0, 0, 0}), "window status open");
+        assertEq(true, GeelyFormatter.isXchangerWindowOpen(
+                new String[]{"2", "2", "2", "2"}, new int[]{0, 0, 12, 0}), "window pos open");
+
+        String lockBody = GeelyFormatter.buildXchangerCommandBody(
+                "RDL_2", "start", "door", "all", "u123", 1_700_000_000_000L);
+        assertTrue(lockBody.contains("\"serviceId\":\"RDL_2\""), "lock serviceId");
+        assertTrue(lockBody.contains("\"command\":\"start\""), "lock command");
+        assertTrue(lockBody.contains("{\"key\":\"door\",\"value\":\"all\"}"), "lock param");
+        assertTrue(lockBody.contains("\"timestamp\":\"1700000000000\""), "lock timestamp");
+        assertTrue(lockBody.contains("\"userId\":\"u123\""), "lock userId");
+
+        String closeWinBody = GeelyFormatter.buildXchangerCommandBody(
+                "RWS_2", "stop", "target", "window", "u123", 1_700_000_000_000L);
+        assertTrue(closeWinBody.contains("\"serviceId\":\"RWS_2\""), "close window serviceId");
+        assertTrue(closeWinBody.contains("\"command\":\"stop\""), "close window command");
+        assertTrue(closeWinBody.contains("{\"key\":\"target\",\"value\":\"window\"}"), "close window param");
+
+        String closeTrunkBody = GeelyFormatter.buildXchangerCommandBody(
+                "RDL_2", "start", "target", "trunk", "u123", 1_700_000_000_000L);
+        assertTrue(closeTrunkBody.contains("\"serviceId\":\"RDL_2\""), "close trunk serviceId");
+        assertTrue(closeTrunkBody.contains("{\"key\":\"target\",\"value\":\"trunk\"}"), "close trunk param");
+
         // 九宫格对齐方式边界钳制测试
         com.oneplus.countdownwidget.WidgetConfig alignClamped =
                 new com.oneplus.countdownwidget.WidgetConfig(99, "t", "2027-01-01", 0, 50, 0, true, 100, 0, 99);

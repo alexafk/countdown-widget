@@ -10,9 +10,12 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
+import android.widget.Toast;
 
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -25,10 +28,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class CarRangeWidgetRenderer {
 
     private static final int REQUEST_CODE_CONFIG_BASE = 60000;
+    private static final int REQUEST_CODE_LOCK = 61001;
+    private static final int REQUEST_CODE_CLOSE_WIN = 61002;
     private static final long TOKEN_REFRESH_BUFFER_MS = 5 * 60_000L;
     private static final long MIN_ATTEMPT_COOLDOWN_MS = 60_000L;
+    private static final long CONTROL_COOLDOWN_MS = 3_000L;
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean FETCHING = new AtomicBoolean(false);
+    private static final AtomicBoolean CONTROLLING = new AtomicBoolean(false);
     private static volatile long lastAttemptAtMs = 0L;
+    private static volatile long lastControlAtMs = 0L;
 
     private CarRangeWidgetRenderer() {
     }
@@ -100,6 +109,15 @@ public final class CarRangeWidgetRenderer {
             int iconPx = Math.round(clamp(rangeSp * 0.85f, 15f, 28f) * density);
             views.setViewVisibility(R.id.car_widget_alert_icon, View.VISIBLE);
             views.setImageViewBitmap(R.id.car_widget_alert_icon, createUnlockedIconBitmap(iconPx));
+            Intent lockIntent = new Intent(context, CarControlReceiver.class);
+            lockIntent.setAction(CarControlReceiver.ACTION_REMOTE_LOCK);
+            PendingIntent lockPi = PendingIntent.getBroadcast(
+                    context,
+                    REQUEST_CODE_LOCK,
+                    lockIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            views.setOnClickPendingIntent(R.id.car_widget_alert_icon, lockPi);
         } else {
             views.setViewVisibility(R.id.car_widget_alert_icon, View.GONE);
         }
@@ -110,6 +128,15 @@ public final class CarRangeWidgetRenderer {
             views.setTextColor(R.id.car_widget_alert, 0xFFFF3B30);
             views.setTextViewTextSize(R.id.car_widget_alert, TypedValue.COMPLEX_UNIT_SP,
                     clamp(unitSp * 1.0f, 9f, 13.5f));
+            Intent closeIntent = new Intent(context, CarControlReceiver.class);
+            closeIntent.setAction(CarControlReceiver.ACTION_REMOTE_CLOSE_WINDOW);
+            PendingIntent closePi = PendingIntent.getBroadcast(
+                    context,
+                    REQUEST_CODE_CLOSE_WIN,
+                    closeIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            views.setOnClickPendingIntent(R.id.car_widget_alert, closePi);
         } else {
             views.setViewVisibility(R.id.car_widget_alert, View.GONE);
         }
@@ -352,6 +379,230 @@ public final class CarRangeWidgetRenderer {
         canvas.drawLine(0.50f * s, 0.66f * s, 0.50f * s, 0.79f * s, holePaint);
 
         return bmp;
+    }
+
+    /**
+     * 异步执行远程锁车指令（RDL_2），并通过 Toast 轻提示结果及自动回查最新车况。
+     */
+    public static void executeRemoteLockAsync(
+            final Context context, final Runnable onCommandDone, final Runnable onStateRefreshed) {
+        final Context appCtx = context.getApplicationContext();
+        if (!beginControlGuard(appCtx, onCommandDone)) {
+            return;
+        }
+        showToast(appCtx, "正在发送远程锁车指令…", Toast.LENGTH_SHORT);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sendXchangerCommandWithRetry(appCtx, "RDL_2", "start", "door", "all");
+                    RefreshDiagnostics.recordEvent(appCtx, "CAR_CTRL", "已发送远程锁车指令");
+                    showToast(appCtx, "✓ 已发送远程锁车指令", Toast.LENGTH_SHORT);
+                    scheduleVerifyRefresh(appCtx, true, onStateRefreshed);
+                } catch (Exception e) {
+                    String msg = safeErrorMsg(e);
+                    RefreshDiagnostics.recordEvent(appCtx, "CAR_CTRL", "远程锁车失败：" + msg);
+                    showToast(appCtx, "✗ 锁车失败：" + msg, Toast.LENGTH_LONG);
+                } finally {
+                    CONTROLLING.set(false);
+                    if (onCommandDone != null) {
+                        onCommandDone.run();
+                    }
+                }
+            }
+        }).start();
+    }
+
+    /**
+     * 异步执行远程关窗/关尾门指令（RWS_2 / RDL_2 trunk），仅前机盖打开时提示手动关闭。
+     */
+    public static void executeRemoteCloseWindowsAsync(
+            final Context context, final Runnable onCommandDone, final Runnable onStateRefreshed) {
+        final Context appCtx = context.getApplicationContext();
+        if (!GeelyPreferences.isLoggedIn(appCtx) || GeelyPreferences.getVin(appCtx).isEmpty()) {
+            showToast(appCtx, "尚未绑定车辆，请先打开配置页登录", Toast.LENGTH_SHORT);
+            if (onCommandDone != null) {
+                onCommandDone.run();
+            }
+            return;
+        }
+        final boolean winOpen = GeelyPreferences.isLastWinOpen(appCtx);
+        final boolean trunkOpen = GeelyPreferences.isLastTrunkOpen(appCtx);
+        final boolean hoodOpen = GeelyPreferences.isLastHoodOpen(appCtx);
+        if (!winOpen && !trunkOpen && hoodOpen) {
+            showToast(appCtx, "前机盖为机械结构，请手动关闭", Toast.LENGTH_LONG);
+            if (onCommandDone != null) {
+                onCommandDone.run();
+            }
+            return;
+        }
+        if (!beginControlGuard(appCtx, onCommandDone)) {
+            return;
+        }
+        final boolean closeTrunkOnly = !winOpen && trunkOpen;
+        showToast(appCtx,
+                closeTrunkOnly ? "正在尝试远程关闭尾门…" : "正在发送远程关窗指令…",
+                Toast.LENGTH_SHORT);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String resultMsg;
+                    if (closeTrunkOnly) {
+                        sendXchangerCommandWithRetry(appCtx, "RDL_2", "start", "target", "trunk");
+                        resultMsg = "✓ 已发送远程关尾门指令";
+                    } else {
+                        sendXchangerCommandWithRetry(appCtx, "RWS_2", "stop", "target", "window");
+                        resultMsg = "✓ 已发送远程关窗指令";
+                        if (trunkOpen) {
+                            try {
+                                sendXchangerCommandWithRetry(appCtx, "RDL_2", "start", "target", "trunk");
+                                resultMsg += "（已同步请求关尾门）";
+                            } catch (Exception trunkEx) {
+                                resultMsg += "（尾门请确认是否支持远程关闭）";
+                            }
+                        }
+                    }
+                    RefreshDiagnostics.recordEvent(appCtx, "CAR_CTRL", resultMsg);
+                    showToast(appCtx, resultMsg, Toast.LENGTH_SHORT);
+                    scheduleVerifyRefresh(appCtx, false, onStateRefreshed);
+                } catch (Exception e) {
+                    String msg = safeErrorMsg(e);
+                    String actionLabel = closeTrunkOnly ? "关尾门" : "关窗";
+                    RefreshDiagnostics.recordEvent(appCtx, "CAR_CTRL", "远程" + actionLabel + "失败：" + msg);
+                    showToast(appCtx, "✗ " + actionLabel + "失败：" + msg, Toast.LENGTH_LONG);
+                } finally {
+                    CONTROLLING.set(false);
+                    if (onCommandDone != null) {
+                        onCommandDone.run();
+                    }
+                }
+            }
+        }).start();
+    }
+
+    private static boolean beginControlGuard(Context appCtx, Runnable onCommandDone) {
+        if (!GeelyPreferences.isLoggedIn(appCtx) || GeelyPreferences.getVin(appCtx).isEmpty()) {
+            showToast(appCtx, "尚未绑定车辆，请先打开配置页登录", Toast.LENGTH_SHORT);
+            if (onCommandDone != null) {
+                onCommandDone.run();
+            }
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if ((now - lastControlAtMs) < CONTROL_COOLDOWN_MS) {
+            showToast(appCtx, "指令已发送，请稍候", Toast.LENGTH_SHORT);
+            if (onCommandDone != null) {
+                onCommandDone.run();
+            }
+            return false;
+        }
+        if (!CONTROLLING.compareAndSet(false, true)) {
+            showToast(appCtx, "控车指令执行中，请稍候", Toast.LENGTH_SHORT);
+            if (onCommandDone != null) {
+                onCommandDone.run();
+            }
+            return false;
+        }
+        lastControlAtMs = now;
+        return true;
+    }
+
+    private static void sendXchangerCommandWithRetry(
+            Context appCtx, String serviceId, String command, String paramKey, String paramValue) throws IOException {
+        String sn = GeelyPreferences.getOrCreateDeviceSn(appCtx);
+        String token = GeelyPreferences.getToken(appCtx);
+        String refreshToken = GeelyPreferences.getRefreshToken(appCtx);
+        long expireAt = GeelyPreferences.getExpireAt(appCtx);
+        String vin = GeelyPreferences.getVin(appCtx);
+        if (token.isEmpty() || System.currentTimeMillis() + TOKEN_REFRESH_BUFFER_MS >= expireAt) {
+            GeelyApiClient.TokenResult tr = GeelyApiClient.refreshAccessToken(sn, refreshToken, token);
+            token = tr.token;
+            GeelyPreferences.saveTokenOnly(appCtx, tr.token, tr.refreshToken, tr.expireAtMillis);
+            if (!tr.userId.isEmpty()) {
+                GeelyPreferences.saveUserId(appCtx, tr.userId);
+            }
+        }
+        String openUserId = GeelyPreferences.getUserId(appCtx);
+        long now = System.currentTimeMillis();
+        String jwt = GeelyPreferences.getXchangerJwt(appCtx);
+        String uid = GeelyPreferences.getXchangerUserId(appCtx);
+        long xExpireAt = GeelyPreferences.getXchangerExpireAt(appCtx);
+        if (jwt.isEmpty() || now >= (xExpireAt - 86400_000L)) {
+            GeelyApiClient.XchangerSession session =
+                    GeelyApiClient.exchangeXchangerSession(sn, token, openUserId);
+            jwt = session.jwt;
+            uid = session.userId;
+            GeelyPreferences.saveXchangerSession(appCtx, jwt, uid, session.expireAtMillis);
+        }
+        try {
+            GeelyApiClient.sendXchangerCommand(sn, jwt, uid, vin, serviceId, command, paramKey, paramValue);
+        } catch (GeelyApiClient.GeelyApiException e) {
+            if (!"1402".equals(e.code)) {
+                throw e;
+            }
+            GeelyPreferences.clearXchangerSession(appCtx);
+            GeelyApiClient.XchangerSession session =
+                    GeelyApiClient.exchangeXchangerSession(sn, token, openUserId);
+            GeelyPreferences.saveXchangerSession(appCtx, session.jwt, session.userId, session.expireAtMillis);
+            GeelyApiClient.sendXchangerCommand(
+                    sn, session.jwt, session.userId, vin, serviceId, command, paramKey, paramValue);
+        }
+    }
+
+    private static void scheduleVerifyRefresh(
+            final Context appCtx, final boolean verifyLock, final Runnable onStateRefreshed) {
+        MAIN_HANDLER.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                verifyStatusAfterCommand(appCtx, verifyLock, true, onStateRefreshed);
+            }
+        }, 4_000L);
+    }
+
+    private static void verifyStatusAfterCommand(
+            final Context appCtx, final boolean verifyLock, final boolean allowSecondRetry,
+            final Runnable onStateRefreshed) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String err = fetchAndCacheBlocking(appCtx);
+                renderAllFromCache(appCtx);
+                if (onStateRefreshed != null) {
+                    MAIN_HANDLER.post(onStateRefreshed);
+                }
+                if (err != null) {
+                    return;
+                }
+                boolean resolved = verifyLock
+                        ? !GeelyPreferences.isLastUnlocked(appCtx)
+                        : !GeelyPreferences.isLastUnclosed(appCtx);
+                if (resolved) {
+                    showToast(appCtx, verifyLock ? "✓ 车辆已落锁" : "✓ 窗盖已关闭", Toast.LENGTH_SHORT);
+                } else if (allowSecondRetry) {
+                    MAIN_HANDLER.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            verifyStatusAfterCommand(appCtx, verifyLock, false, onStateRefreshed);
+                        }
+                    }, 5_000L);
+                }
+            }
+        }).start();
+    }
+
+    private static void showToast(final Context appCtx, final String message, final int duration) {
+        MAIN_HANDLER.post(new Runnable() {
+            @Override
+            public void run() {
+                Toast.makeText(appCtx, message, duration).show();
+            }
+        });
+    }
+
+    private static String safeErrorMsg(Exception e) {
+        String msg = e.getMessage();
+        return (msg == null || msg.trim().isEmpty()) ? e.getClass().getSimpleName() : msg.trim();
     }
 
     private static float clamp(float value, float min, float max) {

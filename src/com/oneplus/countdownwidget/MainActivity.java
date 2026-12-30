@@ -387,7 +387,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.16.3";
+        return "1.17.0";
     }
 
     private void triggerRefreshAll() {
@@ -484,15 +484,40 @@ public class MainActivity extends Activity {
                 ? GeelyFormatter.COLOR_BATTERY_LOW
                 : getColor(R.color.text_primary));
 
-        // 异常状态置前并用醒目红标胶囊展示
+        // 异常状态置前并用醒目红标胶囊展示（可直接点击远程锁车/关窗）
+        final Runnable refreshUiAfterCtrl = new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    refreshCarSummaryCard();
+                    refreshWidgetList();
+                }
+            }
+        };
         layoutCarStatusBadges.removeAllViews();
         layoutCarStatusBadges.setVisibility(View.VISIBLE);
         java.util.ArrayList<View> pills = new java.util.ArrayList<>();
         if (unlocked) {
-            pills.add(makeStatusPill("门锁未落锁", GeelyFormatter.COLOR_ALERT_RED, true, density));
+            TextView lockPill = makeStatusPill("门锁未落锁 · 锁车", GeelyFormatter.COLOR_ALERT_RED, true, density);
+            lockPill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    CarRangeWidgetRenderer.executeRemoteLockAsync(
+                            MainActivity.this, null, refreshUiAfterCtrl);
+                }
+            });
+            pills.add(lockPill);
         }
         if (unclosed) {
-            pills.add(makeStatusPill("窗盖未关闭", GeelyFormatter.COLOR_ALERT_RED, true, density));
+            TextView closePill = makeStatusPill("窗盖未关闭 · 关闭", GeelyFormatter.COLOR_ALERT_RED, true, density);
+            closePill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    CarRangeWidgetRenderer.executeRemoteCloseWindowsAsync(
+                            MainActivity.this, null, refreshUiAfterCtrl);
+                }
+            });
+            pills.add(closePill);
         }
         if (!unlocked) {
             pills.add(makeStatusPill("已落锁", GeelyFormatter.COLOR_STATUS_OK, false, density));

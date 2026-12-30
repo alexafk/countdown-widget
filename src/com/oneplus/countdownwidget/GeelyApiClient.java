@@ -468,7 +468,10 @@ public final class GeelyApiClient {
         boolean parkedOff = GeelyFormatter.isStationaryParked(
                 engineStatus, usageMode, speedKmh, parkBrake, minutesToFull > 0);
         boolean unlocked = GeelyFormatter.isXchangerUnlocked(centralLock, driverLock);
-        boolean unclosed = GeelyFormatter.isXchangerUnclosed(winStatuses, winPositions, trunkOpen, hoodOpen);
+        boolean winOpen = GeelyFormatter.isXchangerWindowOpen(winStatuses, winPositions);
+        boolean trunkIsOpen = "1".equals(trunkOpen.trim());
+        boolean hoodIsOpen = "1".equals(hoodOpen.trim());
+        boolean unclosed = winOpen || trunkIsOpen || hoodIsOpen;
         String speedText = Double.isNaN(speedKmh) ? "-" : String.format(Locale.US, "%.1f", speedKmh);
         String safetySummary = "eng=" + dashIfEmpty(engineStatus)
                 + " um=" + dashIfEmpty(usageMode)
@@ -494,8 +497,28 @@ public final class GeelyApiClient {
         return new GeelyFormatter.VehicleStatus(
                 rangeKm, batteryPercent, minutesToFull, odometerKm,
                 interiorTemp, exteriorTemp, System.currentTimeMillis(),
-                parkedOff, unlocked, unclosed, safetySummary
+                parkedOff, unlocked, unclosed, safetySummary,
+                winOpen, trunkIsOpen, hoodIsOpen
         );
+    }
+
+    /**
+     * 通过 XCHANGER 平台发送只允许闭锁/关闭方向的远程控车指令（锁车/关窗/关尾门）。
+     */
+    public static void sendXchangerCommand(
+            String deviceSn, String xchangerJwt, String xchangerUserId, String vin,
+            String serviceId, String command, String paramKey, String paramValue) throws IOException {
+        String path = "/remote-control/vehicle/telematics/" + vin;
+        String body = GeelyFormatter.buildXchangerCommandBody(
+                serviceId, command, paramKey, paramValue, xchangerUserId, System.currentTimeMillis());
+        Map<String, String> extraHeaders = new HashMap<>();
+        extraHeaders.put("authorization", xchangerJwt);
+        extraHeaders.put("x-client-id", XCHANGER_CLIENT_ID);
+        extraHeaders.put("x-vehicle-identifier", vin);
+
+        String respText = executeXchangerRequest(
+                "PUT", XCHANGER_DEVICE_HOST, path, body, deviceSn, extraHeaders);
+        parseXchangerOk(respText, "远程控车指令失败");
     }
 
     private static JSONObject parseXchangerOk(String respText, String fallbackMsg) throws GeelyApiException {
@@ -589,7 +612,7 @@ public final class GeelyApiClient {
                 }
             }
         }
-        if ("POST".equals(method)) {
+        if ("POST".equals(method) || "PUT".equals(method)) {
             conn.setDoOutput(true);
             byte[] payload = safeBody.getBytes(StandardCharsets.UTF_8);
             conn.setFixedLengthStreamingMode(payload.length);
@@ -925,9 +948,13 @@ public final class GeelyApiClient {
         }
         int q = path.indexOf('?');
         String clean = q >= 0 ? path.substring(0, q) : path;
-        String prefix = "/remote-control/vehicle/status/";
-        if (clean.startsWith(prefix) && clean.length() > prefix.length()) {
-            return prefix + "<vin>";
+        String statusPrefix = "/remote-control/vehicle/status/";
+        if (clean.startsWith(statusPrefix) && clean.length() > statusPrefix.length()) {
+            return statusPrefix + "<vin>";
+        }
+        String telematicsPrefix = "/remote-control/vehicle/telematics/";
+        if (clean.startsWith(telematicsPrefix) && clean.length() > telematicsPrefix.length()) {
+            return telematicsPrefix + "<vin>";
         }
         return clean;
     }

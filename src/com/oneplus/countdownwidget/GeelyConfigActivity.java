@@ -17,6 +17,9 @@ import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
@@ -67,6 +70,9 @@ public class GeelyConfigActivity extends Activity {
 
     private View cardLoggedIn;
     private TextView txtAccountSummary;
+    private View layoutCarQuickActions;
+    private Button btnQuickLockCar;
+    private Button btnQuickCloseWindow;
     private TextView txtAccountError;
     private Button btnRefreshNow;
     private Button btnLogout;
@@ -183,6 +189,9 @@ public class GeelyConfigActivity extends Activity {
 
         cardLoggedIn = findViewById(R.id.card_account_logged_in);
         txtAccountSummary = findViewById(R.id.txt_account_summary);
+        layoutCarQuickActions = findViewById(R.id.layout_car_quick_actions);
+        btnQuickLockCar = findViewById(R.id.btn_quick_lock_car);
+        btnQuickCloseWindow = findViewById(R.id.btn_quick_close_window);
         txtAccountError = findViewById(R.id.txt_account_error);
         btnRefreshNow = findViewById(R.id.btn_car_refresh_now);
         btnLogout = findViewById(R.id.btn_car_logout);
@@ -331,6 +340,20 @@ public class GeelyConfigActivity extends Activity {
             @Override
             public void onClick(View v) {
                 doManualRefresh();
+            }
+        });
+
+        btnQuickLockCar.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                triggerQuickLock();
+            }
+        });
+
+        btnQuickCloseWindow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                triggerQuickCloseWindow();
             }
         });
 
@@ -585,15 +608,35 @@ public class GeelyConfigActivity extends Activity {
             boolean unclosed = GeelyPreferences.isLastUnclosed(this);
             sb.append("\n停放状态：").append(parked ? "静止停放" : "行驶中/未知").append(" · ");
             if (unlocked) {
-                appendColored(sb, "门锁未落锁", GeelyFormatter.COLOR_ALERT_RED, true);
+                appendClickableColored(sb, "门锁未落锁", GeelyFormatter.COLOR_ALERT_RED, new Runnable() {
+                    @Override
+                    public void run() {
+                        triggerQuickLock();
+                    }
+                });
             } else {
                 appendColored(sb, "门锁已落锁", GeelyFormatter.COLOR_STATUS_OK, false);
             }
             sb.append(" · ");
             if (unclosed) {
-                appendColored(sb, "窗盖未关闭", GeelyFormatter.COLOR_ALERT_RED, true);
+                appendClickableColored(sb, "窗盖未关闭", GeelyFormatter.COLOR_ALERT_RED, new Runnable() {
+                    @Override
+                    public void run() {
+                        triggerQuickCloseWindow();
+                    }
+                });
             } else {
                 appendColored(sb, "窗盖已关闭", GeelyFormatter.COLOR_STATUS_OK, false);
+            }
+            if (unlocked || unclosed) {
+                layoutCarQuickActions.setVisibility(View.VISIBLE);
+                btnQuickLockCar.setVisibility(unlocked ? View.VISIBLE : View.GONE);
+                btnQuickCloseWindow.setVisibility(unclosed ? View.VISIBLE : View.GONE);
+                LinearLayout.LayoutParams closeLp = (LinearLayout.LayoutParams) btnQuickCloseWindow.getLayoutParams();
+                closeLp.setMarginStart(unlocked ? Math.round(8 * getResources().getDisplayMetrics().density) : 0);
+                btnQuickCloseWindow.setLayoutParams(closeLp);
+            } else {
+                layoutCarQuickActions.setVisibility(View.GONE);
             }
             if (GeelyPreferences.isCarBtBound(this)) {
                 sb.append("\n离车判定：").append(GeelyPreferences.isBtInCar(this) ? "在车内（已连车载蓝牙）" : "已离车");
@@ -626,6 +669,8 @@ public class GeelyConfigActivity extends Activity {
                 sb.append("\n更新于：").append(timeFmt.format(new Date(updated)));
             }
             txtAccountSummary.setText(sb);
+            txtAccountSummary.setMovementMethod(LinkMovementMethod.getInstance());
+            txtAccountSummary.setHighlightColor(Color.TRANSPARENT);
 
             String err = GeelyPreferences.getLastError(this);
             if (err != null && !err.isEmpty()) {
@@ -636,6 +681,52 @@ public class GeelyConfigActivity extends Activity {
                 txtAccountError.setVisibility(View.GONE);
             }
         }
+    }
+
+    private void triggerQuickLock() {
+        CarRangeWidgetRenderer.executeRemoteLockAsync(this, null, new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    refreshAccountUi();
+                    updatePreview();
+                }
+            }
+        });
+    }
+
+    private void triggerQuickCloseWindow() {
+        CarRangeWidgetRenderer.executeRemoteCloseWindowsAsync(this, null, new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    refreshAccountUi();
+                    updatePreview();
+                }
+            }
+        });
+    }
+
+    private static void appendClickableColored(
+            SpannableStringBuilder sb, String text, final int color, final Runnable action) {
+        int start = sb.length();
+        sb.append(text);
+        int end = sb.length();
+        sb.setSpan(new ClickableSpan() {
+            @Override
+            public void onClick(View widget) {
+                if (action != null) {
+                    action.run();
+                }
+            }
+
+            @Override
+            public void updateDrawState(TextPaint ds) {
+                ds.setColor(color);
+                ds.setUnderlineText(false);
+            }
+        }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private static void appendColored(SpannableStringBuilder sb, String text, int color, boolean bold) {

@@ -58,26 +58,38 @@ public final class GeelyFormatter {
         public final boolean parkedOff;
         public final boolean unlocked;
         public final boolean unclosed;
+        public final boolean winOpen;
+        public final boolean trunkOpen;
+        public final boolean hoodOpen;
         public final String safetySummary;
 
         public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
                              int odometerKm, double interiorTemp, double exteriorTemp,
                              long fetchedAt) {
             this(rangeKm, batteryPercent, minutesToFull, odometerKm,
-                    interiorTemp, exteriorTemp, fetchedAt, false, false, false, "");
+                    interiorTemp, exteriorTemp, fetchedAt, false, false, false, "", false, false, false);
         }
 
         public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
                              int odometerKm, double interiorTemp, double exteriorTemp,
                              long fetchedAt, boolean parkedOff, boolean unlocked, boolean unclosed) {
             this(rangeKm, batteryPercent, minutesToFull, odometerKm,
-                    interiorTemp, exteriorTemp, fetchedAt, parkedOff, unlocked, unclosed, "");
+                    interiorTemp, exteriorTemp, fetchedAt, parkedOff, unlocked, unclosed, "", unclosed, false, false);
         }
 
         public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
                              int odometerKm, double interiorTemp, double exteriorTemp,
                              long fetchedAt, boolean parkedOff, boolean unlocked, boolean unclosed,
                              String safetySummary) {
+            this(rangeKm, batteryPercent, minutesToFull, odometerKm,
+                    interiorTemp, exteriorTemp, fetchedAt, parkedOff, unlocked, unclosed,
+                    safetySummary, unclosed, false, false);
+        }
+
+        public VehicleStatus(int rangeKm, int batteryPercent, int minutesToFull,
+                             int odometerKm, double interiorTemp, double exteriorTemp,
+                             long fetchedAt, boolean parkedOff, boolean unlocked, boolean unclosed,
+                             String safetySummary, boolean winOpen, boolean trunkOpen, boolean hoodOpen) {
             this.rangeKm = rangeKm;
             this.batteryPercent = batteryPercent;
             this.minutesToFull = minutesToFull;
@@ -89,6 +101,9 @@ public final class GeelyFormatter {
             this.unlocked = unlocked;
             this.unclosed = unclosed;
             this.safetySummary = safetySummary == null ? "" : safetySummary;
+            this.winOpen = winOpen;
+            this.trunkOpen = trunkOpen;
+            this.hoodOpen = hoodOpen;
         }
 
         public boolean hasRange() {
@@ -184,10 +199,9 @@ public final class GeelyFormatter {
     }
 
     /**
-     * 判断 XCHANGER 平台四门车窗、后备箱或前机盖是否有未关闭项。
+     * 判断 XCHANGER 平台四门车窗是否有未关闭项。
      */
-    public static boolean isXchangerUnclosed(
-            String[] winStatuses, int[] winPositions, String trunkOpenStatus, String hoodOpenStatus) {
+    public static boolean isXchangerWindowOpen(String[] winStatuses, int[] winPositions) {
         if (winStatuses != null) {
             for (String ws : winStatuses) {
                 if (ws != null && "1".equals(ws.trim())) {
@@ -202,12 +216,68 @@ public final class GeelyFormatter {
                 }
             }
         }
+        return false;
+    }
+
+    /**
+     * 判断 XCHANGER 平台四门车窗、后备箱或前机盖是否有未关闭项。
+     */
+    public static boolean isXchangerUnclosed(
+            String[] winStatuses, int[] winPositions, String trunkOpenStatus, String hoodOpenStatus) {
+        if (isXchangerWindowOpen(winStatuses, winPositions)) {
+            return true;
+        }
         String trunk = trunkOpenStatus == null ? "" : trunkOpenStatus.trim();
         if ("1".equals(trunk)) {
             return true;
         }
         String hood = hoodOpenStatus == null ? "" : hoodOpenStatus.trim();
         return "1".equals(hood);
+    }
+
+    /**
+     * 构造 XCHANGER 远程控车（锁车/关窗/关尾门）标准请求 JSON 体。
+     */
+    public static String buildXchangerCommandBody(
+            String serviceId, String command, String paramKey, String paramValue,
+            String userId, long timestampMs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"command\":\"").append(escapeJson(command)).append("\",");
+        sb.append("\"creator\":\"tc\",");
+        sb.append("\"latest\":false,");
+        sb.append("\"operationScheduling\":{\"duration\":0,\"interval\":0,\"occurs\":1,\"recurrentOperation\":false},");
+        sb.append("\"serviceId\":\"").append(escapeJson(serviceId)).append("\",");
+        sb.append("\"serviceParameters\":[");
+        if (paramKey != null && !paramKey.trim().isEmpty()) {
+            sb.append("{\"key\":\"").append(escapeJson(paramKey.trim()))
+                    .append("\",\"value\":\"").append(escapeJson(paramValue)).append("\"}");
+        }
+        sb.append("],");
+        sb.append("\"timestamp\":\"").append(timestampMs).append("\",");
+        sb.append("\"userId\":\"").append(escapeJson(userId)).append("\"}");
+        return sb.toString();
+    }
+
+    private static String escapeJson(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\\' || c == '"') {
+                out.append('\\').append(c);
+            } else if (c == '\n') {
+                out.append("\\n");
+            } else if (c == '\r') {
+                out.append("\\r");
+            } else if (c == '\t') {
+                out.append("\\t");
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /**
