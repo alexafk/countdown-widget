@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
 
     private TextView txtSettingGeelySub;
     private TextView txtSettingNotifyhubSub;
+    private TextView txtSettingWebdavSub;
 
     private View cardRefreshStatus;
     private TextView txtStateWakeBind;
@@ -158,6 +159,7 @@ public class MainActivity extends Activity {
 
         txtSettingGeelySub = findViewById(R.id.txt_setting_geely_sub);
         txtSettingNotifyhubSub = findViewById(R.id.txt_setting_notifyhub_sub);
+        txtSettingWebdavSub = findViewById(R.id.txt_setting_webdav_sub);
 
         cardRefreshStatus = findViewById(R.id.card_refresh_status);
         txtStateWakeBind = findViewById(R.id.txt_state_wake_bind);
@@ -321,6 +323,12 @@ public class MainActivity extends Activity {
         };
         findViewById(R.id.btn_notifyhub_settings).setOnClickListener(openNotifyHubListener);
         findViewById(R.id.row_notifyhub_settings).setOnClickListener(openNotifyHubListener);
+        findViewById(R.id.row_webdav_settings).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, WebDavBackupActivity.class));
+            }
+        });
         findViewById(R.id.btn_open_notifyhub_memos).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -387,7 +395,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        return "1.17.0";
+        return "1.18.0";
     }
 
     private void triggerRefreshAll() {
@@ -643,6 +651,20 @@ public class MainActivity extends Activity {
                 txtSettingNotifyhubSub.setText(cfg.autoForward ? "已配置 Hook · 自动转发已开启" : "已配置 Hook · 手动转发");
             } else {
                 txtSettingNotifyhubSub.setText("未配置 Hook 地址");
+            }
+        }
+        if (txtSettingWebdavSub != null) {
+            WebDavConfig wcfg = WebDavBackupPreferences.load(this);
+            if (!wcfg.isConfigured()) {
+                txtSettingWebdavSub.setText("未配置 · 默认 123云盘 WebDAV");
+            } else {
+                long lastAt = WebDavBackupPreferences.getLastBackupAt(this);
+                String mode = wcfg.autoBackup ? "自动备份已开启" : "手动备份";
+                if (lastAt > 0L) {
+                    txtSettingWebdavSub.setText(mode + " · 上次 " + timeFmt.format(new Date(lastAt)));
+                } else {
+                    txtSettingWebdavSub.setText(mode + " · 尚未上传");
+                }
             }
         }
     }

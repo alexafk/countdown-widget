@@ -1,4 +1,5 @@
 import com.oneplus.countdownwidget.AlarmFormatter;
+import com.oneplus.countdownwidget.BackupCrypto;
 import com.oneplus.countdownwidget.CountdownFormatter;
 import com.oneplus.countdownwidget.GeelyFormatter;
 import com.oneplus.countdownwidget.VersionChecker;
@@ -6,6 +7,7 @@ import com.oneplus.countdownwidget.NotifyHubConfig;
 import com.oneplus.countdownwidget.SharedItemParser;
 import com.oneplus.countdownwidget.WeatherConfig;
 import com.oneplus.countdownwidget.WeatherFormatter;
+import com.oneplus.countdownwidget.WebDavConfig;
 import com.oneplus.countdownwidget.WidgetSizeCalculator;
 
 import java.time.LocalDate;
@@ -488,6 +490,39 @@ public class CountdownFormatterTest {
                 "RDL_2", "start", "target", "trunk", "u123", 1_700_000_000_000L);
         assertTrue(closeTrunkBody.contains("\"serviceId\":\"RDL_2\""), "close trunk serviceId");
         assertTrue(closeTrunkBody.contains("{\"key\":\"target\",\"value\":\"trunk\"}"), "close trunk param");
+
+        // WebDAV 目标路径规范化测试（默认 123云盘端点）
+        assertEq("https://webdav.123pan.cn/webdav/1countdown-backup.enc",
+                WebDavConfig.normalizeTargetUrl(WebDavConfig.DEFAULT_BASE_URL), "webdav default url");
+        assertEq("https://webdav.123pan.cn/webdav/1countdown-backup.enc",
+                WebDavConfig.normalizeTargetUrl("https://webdav.123pan.cn/webdav/"), "webdav trailing slash");
+        assertEq("https://webdav.123pan.cn/webdav/custom/my.enc",
+                WebDavConfig.normalizeTargetUrl("https://webdav.123pan.cn/webdav/custom/my.enc"), "webdav custom filename");
+        assertEq("", WebDavConfig.normalizeTargetUrl("   "), "webdav empty url");
+        assertEq("https://webdav.123pan.cn/webdav/",
+                WebDavConfig.buildParentDirUrl("https://webdav.123pan.cn/webdav/1countdown-backup.enc"), "webdav parent dir");
+
+        // 端到端备份加密往返、随机盐与篡改检测测试（仅使用虚构测试口令）
+        String samplePlain = "{\"refreshToken\":\"rt_demo_123\",\"vehicleName\":\"吉利星愿\"}";
+        String enc1 = BackupCrypto.encrypt(samplePlain, "test-pass-123");
+        String enc2 = BackupCrypto.encrypt(samplePlain, "test-pass-123");
+        assertTrue(!enc1.contains("rt_demo_123"), "cipher hides plaintext");
+        assertTrue(!enc1.equals(enc2), "random salt and iv produce distinct cipher");
+        assertEq(samplePlain, BackupCrypto.decrypt(enc1, "test-pass-123"), "decrypt roundtrip");
+        boolean wrongPassFailed = false;
+        try {
+            BackupCrypto.decrypt(enc1, "wrong-pass");
+        } catch (IllegalArgumentException expected) {
+            wrongPassFailed = true;
+        }
+        assertTrue(wrongPassFailed, "wrong passphrase rejected");
+        boolean tamperFailed = false;
+        try {
+            BackupCrypto.decrypt(enc1.replace("\"v\":1", "\"v\":1").replace("A", "B"), "test-pass-123");
+        } catch (Exception expected) {
+            tamperFailed = true;
+        }
+        assertTrue(tamperFailed, "tampered ciphertext rejected");
 
         // 九宫格对齐方式边界钳制测试
         com.oneplus.countdownwidget.WidgetConfig alignClamped =

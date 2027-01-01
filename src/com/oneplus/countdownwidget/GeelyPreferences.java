@@ -98,11 +98,50 @@ public final class GeelyPreferences {
 
     public static void saveTokenOnly(Context context, String token,
                                      String refreshToken, long expireAtMillis) {
-        SharedPreferences.Editor ed = prefs(context).edit()
+        SharedPreferences sp = prefs(context);
+        String oldRefresh = sp.getString(KEY_REFRESH_TOKEN, "");
+        String newRefresh = refreshToken == null ? "" : refreshToken.trim();
+        SharedPreferences.Editor ed = sp.edit()
                 .putString(KEY_TOKEN, token == null ? "" : token.trim())
                 .putLong(KEY_EXPIRE_AT, expireAtMillis);
-        if (refreshToken != null && !refreshToken.trim().isEmpty()) {
-            ed.putString(KEY_REFRESH_TOKEN, refreshToken.trim());
+        boolean refreshChanged = !newRefresh.isEmpty() && !newRefresh.equals(oldRefresh);
+        if (!newRefresh.isEmpty()) {
+            ed.putString(KEY_REFRESH_TOKEN, newRefresh);
+        }
+        ed.apply();
+        if (refreshChanged) {
+            WebDavBackupManager.autoBackupIfEnabledAsync(context, "Token滚动续期");
+        }
+    }
+
+    /**
+     * 从加密云备份原子恢复吉利全部核心配置（不触发反向自动备份）。
+     */
+    public static void restoreFullConfig(
+            Context context,
+            String phone, String deviceSn, String token, String refreshToken, long expireAtMillis,
+            String userId, String vin, String vehicleName,
+            boolean useXchanger, String xchangerJwt, String xchangerUid, long xchangerExpireAt,
+            int refreshIntervalMin, String carBtAddress, String carBtName) {
+        SharedPreferences.Editor ed = prefs(context).edit()
+                .putString(KEY_PHONE, phone == null ? "" : phone.trim())
+                .putString(KEY_TOKEN, token == null ? "" : token.trim())
+                .putString(KEY_REFRESH_TOKEN, refreshToken == null ? "" : refreshToken.trim())
+                .putLong(KEY_EXPIRE_AT, expireAtMillis)
+                .putString(KEY_USER_ID, userId == null ? "" : userId.trim())
+                .putString(KEY_VIN, vin == null ? "" : vin.trim())
+                .putString(KEY_VEHICLE_NAME,
+                        (vehicleName == null || vehicleName.trim().isEmpty()) ? "吉利星愿" : vehicleName.trim())
+                .putBoolean(KEY_USE_XCHANGER, useXchanger)
+                .putString(KEY_XCHANGER_JWT, xchangerJwt == null ? "" : xchangerJwt.trim())
+                .putString(KEY_XCHANGER_UID, xchangerUid == null ? "" : xchangerUid.trim())
+                .putLong(KEY_XCHANGER_EXPIRE_AT, xchangerExpireAt)
+                .putInt(KEY_REFRESH_INTERVAL_V2, Math.max(1, refreshIntervalMin))
+                .putString(KEY_CAR_BT_ADDRESS, carBtAddress == null ? "" : carBtAddress.trim())
+                .putString(KEY_CAR_BT_NAME, carBtName == null ? "" : carBtName.trim())
+                .putString(KEY_LAST_ERROR, "");
+        if (deviceSn != null && !deviceSn.trim().isEmpty()) {
+            ed.putString(KEY_DEVICE_SN, deviceSn.trim());
         }
         ed.apply();
     }

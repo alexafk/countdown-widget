@@ -1013,6 +1013,7 @@ public class GeelyConfigActivity extends Activity {
                             GeelyPreferences.getUserId(GeelyConfigActivity.this));
                     GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+                    WebDavBackupManager.autoBackupIfEnabledAsync(GeelyConfigActivity.this, "短信登录成功");
 
                     runOnUiThread(new Runnable() {
                         @Override
@@ -1080,6 +1081,7 @@ public class GeelyConfigActivity extends Activity {
                             GeelyPreferences.getUserId(GeelyConfigActivity.this));
                     GeelyPreferences.saveStatusCache(GeelyConfigActivity.this, status);
                     CarRangeWidgetRenderer.renderAllFromCache(GeelyConfigActivity.this);
+                    WebDavBackupManager.autoBackupIfEnabledAsync(GeelyConfigActivity.this, "Token登录成功");
 
                     runOnUiThread(new Runnable() {
                         @Override
